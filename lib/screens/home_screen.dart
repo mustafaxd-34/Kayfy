@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'new_chat_screen.dart';
+import 'settings_screen.dart';
+import '../app_preferences.dart';
 import 'chat_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -73,10 +75,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Kayfy'),
+        title: Text(KayfyText.chats),
         actions: [
-          IconButton(tooltip: 'محادثة جديدة', onPressed: _newChat, icon: const Icon(Icons.edit_square)),
-          IconButton(tooltip: 'تسجيل الخروج', onPressed: _signOut, icon: const Icon(Icons.logout)),
+          IconButton(tooltip: KayfyText.settings, onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())), icon: const Icon(Icons.settings_outlined)),
+          IconButton(tooltip: KayfyText.newChat, onPressed: _newChat, icon: const Icon(Icons.edit_square)),
+          IconButton(tooltip: KayfyText.logout, onPressed: _signOut, icon: const Icon(Icons.logout)),
         ],
       ),
       floatingActionButton: FloatingActionButton(
@@ -108,11 +111,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 90),
                   const Icon(Icons.forum_outlined, size: 68, color: Color(0xFF7C958B)),
                   const SizedBox(height: 18),
-                  const Center(child: Text('لسه مفيش محادثات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                  Center(child: Text(KayfyText.noChats, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
                   const SizedBox(height: 8),
-                  const Center(child: Text('ابدأ محادثة جديدة مع أي شخص مسجل في Kayfy')),
+                  Center(child: Text(KayfyText.startChat)),
                   const SizedBox(height: 18),
-                  Center(child: FilledButton.icon(onPressed: _newChat, icon: const Icon(Icons.add), label: const Text('ابدأ محادثة'))),
+                  Center(child: FilledButton.icon(onPressed: _newChat, icon: const Icon(Icons.add), label: Text(KayfyText.startChat))),
                 ],
               );
             }
@@ -135,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           style: const TextStyle(color: Color(0xFF073B2E), fontWeight: FontWeight.bold)),
                       ),
                       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text(chat['kind'] == 'group' ? 'مجموعة' : 'محادثة خاصة'),
+                      subtitle: Text(chat['kind'] == 'group' ? KayfyText.group : KayfyText.privateChat),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => _openChat(chat),
                     );

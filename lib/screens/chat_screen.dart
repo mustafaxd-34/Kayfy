@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../app_preferences.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conversationId, required this.title});
@@ -132,7 +133,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       maxLines: 5,
                       textInputAction: TextInputAction.newline,
                       decoration: const InputDecoration(
-                        hintText: 'اكتب رسالة...',
+                        hintText: KayfyText.messageHint,
                         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       ),
                     ),

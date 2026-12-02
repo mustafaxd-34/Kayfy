@@ -2,38 +2,33 @@
 
 Kayfy is an Android-first messaging app built with Flutter and Supabase.
 
-## Current foundation
+## Included in this milestone
 
-- Flutter application scaffold
-- Supabase Flutter SDK dependency
-- Environment-based Supabase configuration
-- Initial brand colors and welcome screen
-- Supabase database migration for profiles, conversations, members, and messages
+- Email/password sign up and sign in
+- Profile creation from Supabase Auth metadata
+- Search registered users by username or display name
+- Start or reopen one-to-one conversations
+- Send and receive realtime text messages
+- Row Level Security on profile, conversation, membership, and message tables
+- Kayfy SVG brand mark
 
 ## Requirements
 
-- Flutter stable
-- Android SDK
-- Java version supported by the installed Flutter/Android Gradle toolchain
+- Flutter stable and Android SDK
+- A Java version supported by the installed Flutter/Android Gradle toolchain
 
-## Local setup
+## Run locally
 
-1. Install Flutter and Android Studio.
-2. Generate the Android platform folder if it is not present:
+1. Clone the repository.
+2. If the Android platform folder is not present, generate it:
 
    ```powershell
    flutter create --org com.kayfy --project-name kayfy --platforms=android .
    ```
 
-3. Install dependencies:
-
-   ```powershell
-   flutter pub get
-   ```
-
-4. Copy `env.example.json` to `env.json`.
-5. Set your Supabase Project URL and Publishable Key in `env.json`.
-6. Run on a connected Android device:
+3. Run `flutter pub get`.
+4. Copy `env.example.json` to `env.json` and fill in your Supabase Project URL and Publishable Key.
+5. Run:
 
    ```powershell
    flutter run --dart-define-from-file=env.json
@@ -41,21 +36,15 @@ Kayfy is an Android-first messaging app built with Flutter and Supabase.
 
 ## Security
 
-- Never commit `env.json`, a Supabase secret key, or the database password.
-- The mobile app must only use the Supabase publishable key.
-- Keep Row Level Security enabled and review policies before production release.
+- Only use the Supabase publishable key in the Flutter app.
+- Never put a Supabase secret/service_role key or database password in the app or GitHub.
+- Do not commit `env.json`; it is ignored by Git.
+- Keep Row Level Security enabled.
 
-## Supabase migration
+## Next roadmap
 
-SQL migration files are stored in `supabase/migrations/`.
-
-## Roadmap
-
-1. Authentication and profiles
-2. User discovery
-3. One-to-one conversations
-4. Realtime text messages
-5. Media attachments and voice messages
-6. Groups and stories
-7. Push notifications
-8. Voice/video calling
+- Profile editing and avatars
+- Group conversations
+- Image, audio, and file messages
+- Push notifications
+- Voice and video calls

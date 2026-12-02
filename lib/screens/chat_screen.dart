@@ -132,7 +132,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       minLines: 1,
                       maxLines: 5,
                       textInputAction: TextInputAction.newline,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: KayfyText.messageHint,
                         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       ),

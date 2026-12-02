@@ -41,9 +41,11 @@ class _ChatScreenState extends State<ChatScreen> {
       }).eq('id', widget.conversationId);
     } catch (e) {
       _message.text = text;
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لم يتم إرسال الرسالة. حاول مرة أخرى.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لم يتم إرسال الرسالة. حاول مرة أخرى.')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }

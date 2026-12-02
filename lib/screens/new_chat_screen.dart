@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat_screen.dart';
+import '../app_preferences.dart';
 
 class NewChatScreen extends StatefulWidget {
   const NewChatScreen({super.key});
@@ -29,6 +30,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
     super.dispose();
   }
 
+  String _normalizePhone(String value) {
+    var digits = value.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('00')) digits = digits.substring(2);
+    if (digits.startsWith('0')) digits = '20${digits.substring(1)}';
+    if (!digits.startsWith('20') && digits.length == 11) digits = '20$digits';
+    return '+$digits';
+  }
+
   Future<void> _findUsers(String value) async {
     final query = value.trim().replaceAll('%', '').replaceAll(',', '');
     if (query.isEmpty) {
@@ -37,14 +46,24 @@ class _NewChatScreenState extends State<NewChatScreen> {
     }
     setState(() { _loading = true; _error = null; });
     try {
-      final response = await _client.from('profiles')
+      final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
+      dynamic response;
+      if (digits.length >= 10) {
+        response = await _client.rpc('search_profile_by_phone', params: {
+          '_phone': _normalizePhone(query),
+        });
+      } else {
+        response = await _client.from('profiles')
           .select('id, username, display_name, avatar_url')
           .neq('id', _myId)
           .or('username.ilike.%$query%,display_name.ilike.%$query%')
           .limit(30);
-      if (mounted) setState(() => _results = List<Map<String, dynamic>>.from(response));
+      }
+      if (mounted) setState(() => _results = List<Map<String, dynamic>>.from(response as List));
     } catch (_) {
-      if (mounted) setState(() => _error = 'حصلت مشكلة أثناء البحث. حاول مرة أخرى.');
+      if (mounted) setState(() => _error = KayfyText.ar
+        ? 'حصلت مشكلة أثناء البحث. تأكد من كتابة الرقم بكود الدولة.'
+        : 'Search failed. Check the phone number country code and try again.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -181,7 +200,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
             controller: _search,
             onChanged: _findUsers,
             decoration: InputDecoration(
-              hintText: 'ابحث بالاسم أو اسم المستخدم',
+              hintText: KayfyText.search,
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _search.text.isEmpty ? null : IconButton(
                 onPressed: () { _search.clear(); _findUsers(''); },
@@ -194,7 +213,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
         if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text(_error!)),
         Expanded(
           child: _results.isEmpty
-              ? const Center(child: Text('اكتب اسمًا أو اسم مستخدم للبحث'))
+              ? Center(child: Text(KayfyText.ar ? 'اكتب اسمًا أو يوزر أو رقم هاتف للبحث' : 'Search by name, username or phone number'))
               : ListView.separated(
                   itemCount: _results.length,
                   separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),

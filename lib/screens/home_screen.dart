@@ -71,7 +71,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = _client.auth.currentUser;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Kayfy'),

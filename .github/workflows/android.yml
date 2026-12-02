@@ -36,9 +36,17 @@ jobs:
           content = manifest.read_text(encoding="utf-8")
           permission = '    <uses-permission android:name="android.permission.INTERNET"/>'
           if "android.permission.INTERNET" not in content:
-              content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + '\\n' + permission, content, count=1)
-              manifest.write_text(content, encoding="utf-8")
-          print("Android INTERNET permission is present.")
+              content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + chr(10) + permission, content, count=1)
+          intent_filter = '''            <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="kayfy" android:host="login-callback" />
+                      </intent-filter>'''
+          if 'android:scheme="kayfy"' not in content:
+              content = content.replace('</activity>', intent_filter + chr(10) + '        </activity>', 1)
+          manifest.write_text(content, encoding="utf-8")
+          print("Android INTERNET permission and Kayfy deep link are present.")
           PY
       - name: Install dependencies
         run: flutter pub get

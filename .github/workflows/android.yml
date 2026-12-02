@@ -36,7 +36,7 @@ jobs:
           content = manifest.read_text(encoding="utf-8")
           permission = '    <uses-permission android:name="android.permission.INTERNET"/>'
           if "android.permission.INTERNET" not in content:
-              content = re.sub(r'(<manifest[^>]*>)', r'\\1\n' + permission, content, count=1)
+              content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + '\\n' + permission, content, count=1)
               manifest.write_text(content, encoding="utf-8")
           print("Android INTERNET permission is present.")
           PY

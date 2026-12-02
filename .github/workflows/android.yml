@@ -48,8 +48,18 @@ jobs:
           manifest.write_text(content, encoding="utf-8")
           print("Android INTERNET permission and Kayfy deep link are present.")
           PY
+      - name: Generate launcher icon from Kayfy brand
+        run: |
+          python3 -m pip install --user cairosvg
+          mkdir -p build
+          python3 - <<'PY'
+          import cairosvg
+          cairosvg.svg2png(url='assets/brand/kayfy_mark.svg', write_to='build/kayfy_icon.png', output_width=1024, output_height=1024)
+          PY
       - name: Install dependencies
         run: flutter pub get
+      - name: Generate Android launcher icons
+        run: dart run flutter_launcher_icons
       - name: Analyze
         run: flutter analyze --no-fatal-infos
       - name: Build release APK

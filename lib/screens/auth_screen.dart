@@ -34,7 +34,7 @@ class _AuthScreenState extends State<AuthScreen>{
  const SizedBox(height:16),
  if(_register)...[
  TextFormField(controller:_name,decoration:InputDecoration(labelText:tr('الاسم الظاهر','Display name')),validator:(v)=>(v==null||v.trim().length<2)?tr('اكتب اسمك','Enter your name'):null),const SizedBox(height:12),
- TextFormField(controller:_username,decoration:const InputDecoration(labelText:tr('اسم المستخدم','Username'),prefixText:'@'),validator:(v)=>RegExp(r'^[a-zA-Z0-9_]{3,30}$').hasMatch((v??'').trim())?null :tr('استخدم 3 إلى 30 حرفًا أو رقمًا أو _','Use 3–30 letters, numbers or _')),const SizedBox(height:12),
+ TextFormField(controller:_username,decoration:InputDecoration(labelText:tr('اسم المستخدم','Username'),prefixText:'@'),validator:(v)=>RegExp(r'^[a-zA-Z0-9_]{3,30}$').hasMatch((v??'').trim())?null :tr('استخدم 3 إلى 30 حرفًا أو رقمًا أو _','Use 3–30 letters, numbers or _')),const SizedBox(height:12),
  ],
  if(_phoneMode)TextFormField(controller:_phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:tr('رقم الهاتف','Phone number'),hintText:'01xxxxxxxxx'),validator:(v)=>(v==null||v.replaceAll(RegExp(r'\D'),'').length<10)?tr('اكتب رقم هاتف صحيح','Enter a valid phone number'):null)
  else...[

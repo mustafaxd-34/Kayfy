@@ -2,49 +2,43 @@
 
 Kayfy is an Android-first messaging app built with Flutter and Supabase.
 
-## Included in this milestone
-
-- Email/password sign up and sign in
-- Profile creation from Supabase Auth metadata
-- Search registered users by username or display name
-- Start or reopen one-to-one conversations
-- Send and receive realtime text messages
-- Row Level Security on profile, conversation, membership, and message tables
-- Kayfy SVG brand mark
-
-## Requirements
-
-- Flutter stable and Android SDK
-- A Java version supported by the installed Flutter/Android Gradle toolchain
+## Features in the current app
+- Email/password registration and sign-in.
+- Public user profiles and username search.
+- One-to-one conversations.
+- Group conversations.
+- Realtime text messaging.
+- Conversation list and sign-out.
+- Supabase Row Level Security policies.
 
 ## Run locally
-
-1. Clone the repository.
-2. If the Android platform folder is not present, generate it:
-
+1. Install Flutter stable, Android Studio, and Java 17.
+2. If the Android platform folder is absent, generate it:
    ```powershell
    flutter create --org com.kayfy --project-name kayfy --platforms=android .
    ```
-
-3. Run `flutter pub get`.
-4. Copy `env.example.json` to `env.json` and fill in your Supabase Project URL and Publishable Key.
-5. Run:
-
+3. Create `env.json` in the project root:
+   ```json
+   {
+     "SUPABASE_URL": "https://YOUR_PROJECT_REF.supabase.co",
+     "SUPABASE_PUBLISHABLE_KEY": "YOUR_PUBLISHABLE_KEY"
+   }
+   ```
+4. Run:
    ```powershell
+   flutter pub get
    flutter run --dart-define-from-file=env.json
    ```
 
-## Security
+## Build APK
+The GitHub Actions workflow `.github/workflows/android.yml` builds a release APK on pushes to main/master or when manually dispatched. The APK is uploaded as a workflow artifact.
 
-- Only use the Supabase publishable key in the Flutter app.
-- Never put a Supabase secret/service_role key or database password in the app or GitHub.
-- Do not commit `env.json`; it is ignored by Git.
-- Keep Row Level Security enabled.
+## Supabase
+SQL migrations live in `supabase/migrations/`. Keep Row Level Security enabled.
+Never commit `env.json`, a database password, or a Supabase secret/service-role key. The Flutter client must only use the publishable key.
 
-## Next roadmap
-
+## Roadmap
 - Profile editing and avatars
-- Group conversations
-- Image, audio, and file messages
-- Push notifications
-- Voice and video calls
+- Image/file/voice attachments
+- Message read receipts and notifications
+- Voice/video calling (requires a signaling and TURN infrastructure plan)

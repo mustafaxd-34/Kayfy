@@ -27,7 +27,20 @@ class KayfyApp extends StatelessWidget {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: forest)),
-        home: const _ConfigurationError(),
+        home: const Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: Center(
+              child: Padding(
+                padding: EdgeInsets.all(28),
+                child: Text(
+                  'إعدادات Supabase غير مكتملة. أضف رابط المشروع ومفتاح Publishable ثم شغّل التطبيق.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+        ),
       );
     }
     final client = Supabase.instance.client;
@@ -57,6 +70,10 @@ class KayfyApp extends StatelessWidget {
           ),
         ),
       ),
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: StreamBuilder<AuthState>(
         stream: client.auth.onAuthStateChange,
         builder: (context, snapshot) {
@@ -67,22 +84,4 @@ class KayfyApp extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ConfigurationError extends StatelessWidget {
-  const _ConfigurationError();
-
-  @override
-  Widget build(BuildContext context) => const Scaffold(
-        body: Center(
-          child: Padding(
-            padding: EdgeInsets.all(28),
-            child: Text(
-              'Supabase settings are missing. Add SUPABASE_URL and '
-              'SUPABASE_PUBLISHABLE_KEY to your run configuration.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      );
 }

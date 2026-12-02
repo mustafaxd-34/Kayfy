@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config/supabase_config.dart';
@@ -36,11 +37,6 @@ class KayfyApp extends StatelessWidget {
           secondary: mint,
           surface: const Color(0xFFF6F8F6),
         ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: forest,
-          foregroundColor: Colors.white,
-          centerTitle: false,
-        ),
       ),
       home: const WelcomeScreen(),
     );
@@ -63,18 +59,14 @@ class WelcomeScreen extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  width: 112,
-                  height: 112,
-                  decoration: BoxDecoration(
-                    color: forest,
-                    borderRadius: BorderRadius.circular(32),
-                  ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.chat_bubble_rounded,
-                      color: mint,
-                      size: 58,
+                SizedBox(
+                  width: 132,
+                  height: 132,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(30),
+                    child: SvgPicture.asset(
+                      'assets/brand/kayfy_mark.svg',
+                      fit: BoxFit.cover,
                     ),
                   ),
                 ),

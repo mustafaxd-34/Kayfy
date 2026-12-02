@@ -43,6 +43,7 @@ class _AuthScreenState extends State<AuthScreen> {
             'display_name': _name.text.trim(),
             'username': _username.text.trim().toLowerCase(),
           },
+          emailRedirectTo: 'kayfy://login-callback',
         );
         if (!mounted) return;
         setState(() {

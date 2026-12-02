@@ -38,7 +38,7 @@ class _AuthScreenState extends State<AuthScreen>{
  ],
  if(_phoneMode)TextFormField(controller:_phone,keyboardType:TextInputType.phone,decoration:InputDecoration(labelText:tr('رقم الهاتف','Phone number'),hintText:'01xxxxxxxxx'),validator:(v)=>(v==null||v.replaceAll(RegExp(r'\D'),'').length<10)?tr('اكتب رقم هاتف صحيح','Enter a valid phone number'):null),
  else...[
- TextFormField(controller:_email,keyboardType:TextInputType.emailAddress,decoration:const InputDecoration(labelText:tr('البريد الإلكتروني','Email address')),validator:(v)=>(v==null||!v.contains('@')||!v.contains('.'))?tr('اكتب بريدًا صحيحًا','Enter a valid email'):null),const SizedBox(height:12),
+ TextFormField(controller:_email,keyboardType:TextInputType.emailAddress,decoration:InputDecoration(labelText:tr('البريد الإلكتروني','Email address')),validator:(v)=>(v==null||!v.contains('@')||!v.contains('.'))?tr('اكتب بريدًا صحيحًا','Enter a valid email'):null),const SizedBox(height:12),
  TextFormField(controller:_password,obscureText:_hidePassword,decoration:InputDecoration(labelText:tr('كلمة المرور','Password'),suffixIcon:IconButton(onPressed:()=>setState(()=>_hidePassword=!_hidePassword),icon:Icon(_hidePassword?Icons.visibility:Icons.visibility_off))),validator:(v)=>(v==null||v.length<6)?tr('كلمة المرور 6 أحرف على الأقل','Password must be at least 6 characters'):null),
  ]],
  if(_awaitingOtp)TextFormField(controller:_otp,keyboardType:TextInputType.number,maxLength:6,decoration:const InputDecoration(labelText:tr('كود التحقق المرسل SMS','SMS verification code')),validator:(v)=>(v==null||v.trim().length!=6)?tr('أدخل كود التحقق المكوّن من 6 أرقام','Enter the 6-digit code'):null),

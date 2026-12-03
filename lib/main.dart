@@ -7,6 +7,22 @@ import 'screens/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Show the real error text instead of a blank grey box (also in release builds).
+  ErrorWidget.builder = (details) => Container(
+        padding: const EdgeInsets.all(10),
+        color: const Color(0x33FF0000),
+        child: Text(
+          details.exceptionAsString(),
+          maxLines: 12,
+          overflow: TextOverflow.ellipsis,
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(
+              color: Color(0xFFB00020),
+              fontSize: 12,
+              decoration: TextDecoration.none,
+              fontWeight: FontWeight.normal),
+        ),
+      );
   await KayfyPreferences.instance.load();
   if (SupabaseConfig.isConfigured) {
     await Supabase.initialize(

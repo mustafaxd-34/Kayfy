@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_preferences.dart';
+import '../widgets/glass.dart';
 
 const _green = Color(0xFF073B2E);
 
@@ -15,15 +16,11 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
-  final _phone = TextEditingController();
   final _password = TextEditingController();
   final _name = TextEditingController();
   final _username = TextEditingController();
-  final _otp = TextEditingController();
 
   bool _register = false;
-  bool _phoneMode = false;
-  bool _awaitingOtp = false;
   bool _busy = false;
   bool _hidePassword = true;
   String? _message;
@@ -36,20 +33,10 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   void dispose() {
     _email.dispose();
-    _phone.dispose();
     _password.dispose();
     _name.dispose();
     _username.dispose();
-    _otp.dispose();
     super.dispose();
-  }
-
-  String _e164(String v) {
-    var d = v.replaceAll(RegExp(r'[^0-9]'), '');
-    if (d.startsWith('00')) d = d.substring(2);
-    if (d.startsWith('0')) d = '20${d.substring(1)}';
-    if (!d.startsWith('20') && d.length == 11) d = '20$d';
-    return '+$d';
   }
 
   Map<String, dynamic> get _meta => {
@@ -61,24 +48,7 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _busy = true);
     try {
-      if (_phoneMode) {
-        final phone = _e164(_phone.text);
-        if (_awaitingOtp) {
-          await _client.auth.verifyOTP(
-            phone: phone,
-            token: _otp.text.trim(),
-            type: OtpType.sms,
-          );
-          if (mounted) setState(() => _awaitingOtp = false);
-        } else {
-          await _client.auth.signInWithOtp(
-            phone: phone,
-            shouldCreateUser: true,
-            data: _register ? _meta : null,
-          );
-          if (mounted) setState(() => _awaitingOtp = true);
-        }
-      } else if (_register) {
+      if (_register) {
         final r = await _client.auth.signUp(
           email: _email.text.trim(),
           password: _password.text,
@@ -136,21 +106,13 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _awaitingOtp
-        ? tr('تأكيد رقم الهاتف', 'Verify phone number')
-        : _register
-            ? tr('أنشئ حسابك وابدأ التواصل',
-                'Create your account and start chatting')
-            : tr('أهلاً بعودتك', 'Welcome back');
-    final buttonText = _awaitingOtp
-        ? tr('تأكيد الكود', 'Verify code')
-        : _phoneMode
-            ? tr('إرسال كود SMS', 'Send SMS code')
-            : _register
-                ? tr('إنشاء حساب', 'Create account')
-                : tr('تسجيل الدخول', 'Sign in');
+    final title = _register
+        ? tr('أنشئ حسابك وابدأ التواصل', 'Create your account and start chatting')
+        : tr('أهلاً بعودتك', 'Welcome back');
+    final buttonText =
+        _register ? tr('إنشاء حساب', 'Create account') : tr('تسجيل الدخول', 'Sign in');
 
-    return Scaffold(
+    return GlassScaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -186,25 +148,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     const SizedBox(height: 8),
                     Text(title, textAlign: TextAlign.center),
                     const SizedBox(height: 24),
-                    if (!_awaitingOtp) ...[
-                      SegmentedButton<bool>(
-                        segments: [
-                          ButtonSegment(
-                            value: false,
-                            label: Text(tr('البريد الإلكتروني', 'Email')),
-                            icon: const Icon(Icons.email_outlined),
-                          ),
-                          ButtonSegment(
-                            value: true,
-                            label: Text(tr('رقم الهاتف', 'Phone')),
-                            icon: const Icon(Icons.phone_android),
-                          ),
-                        ],
-                        selected: {_phoneMode},
-                        onSelectionChanged: (v) =>
-                            setState(() => _phoneMode = v.first),
-                      ),
-                      const SizedBox(height: 16),
+                    ...[
                       if (_register) ...[
                         _input(
                           _name,
@@ -226,19 +170,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                         const SizedBox(height: 12),
                       ],
-                      if (_phoneMode)
-                        _input(
-                          _phone,
-                          tr('رقم الهاتف', 'Phone number'),
-                          (v) => (v == null ||
-                                  v.replaceAll(RegExp(r'\D'), '').length < 10)
-                              ? tr('اكتب رقم هاتف صحيح',
-                                  'Enter a valid phone number')
-                              : null,
-                          type: TextInputType.phone,
-                          hint: '01xxxxxxxxx',
-                        )
-                      else ...[
+                      ...[
                         _input(
                           _email,
                           tr('البريد الإلكتروني', 'Email address'),
@@ -271,17 +203,6 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ],
                     ],
-                    if (_awaitingOtp)
-                      _input(
-                        _otp,
-                        tr('كود التحقق المرسل SMS', 'SMS verification code'),
-                        (v) => (v == null || v.trim().length != 6)
-                            ? tr('أدخل كود التحقق المكوّن من 6 أرقام',
-                                'Enter the 6-digit code')
-                            : null,
-                        type: TextInputType.number,
-                        maxLength: 6,
-                      ),
                     if (_message != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -309,15 +230,6 @@ class _AuthScreenState extends State<AuthScreen> {
                             )
                           : Text(buttonText),
                     ),
-                    if (_awaitingOtp)
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() => _awaitingOtp = false),
-                        child: Text(
-                            tr('تغيير رقم الهاتف', 'Change phone number')),
-                      )
-                    else
                       TextButton(
                         onPressed: _busy
                             ? null

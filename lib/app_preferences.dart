@@ -26,7 +26,7 @@ class KayfyText {
  static String get settings=>ar?'الإعدادات':'Settings';
  static String get chats=>ar?'المحادثات':'Chats';
  static String get newChat=>ar?'محادثة جديدة':'New chat';
- static String get search=>ar?'ابحث بالاسم أو اليوزر أو رقم الهاتف':'Search name, username or phone';
+ static String get search=>ar?'ابحث بالاسم أو اليوزر':'Search name or username';
  static String get noChats=>ar?'لسه مفيش محادثات':'No chats yet';
  static String get startChat=>ar?'ابدأ محادثة':'Start a chat';
  static String get group=>ar?'مجموعة':'Group';
@@ -40,3 +40,5 @@ class KayfyText {
  static String get account=>ar?'الحساب':'Account';
  static String get logout=>ar?'تسجيل الخروج':'Log out';
 }
+
+String tr(String ar, String en) => KayfyText.ar ? ar : en;

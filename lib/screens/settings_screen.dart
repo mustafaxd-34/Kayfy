@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../app_preferences.dart';
+import '../widgets/glass.dart';
+
 class SettingsScreen extends StatelessWidget {
  const SettingsScreen({super.key});
  static const colors=[Color(0xFF073B2E),Color(0xFF2457A6),Color(0xFF6D3FA0),Color(0xFFB34B65),Color(0xFFB36A20),Color(0xFF247D83)];
  @override Widget build(BuildContext context) {
   final p=KayfyPreferences.instance;
-  return AnimatedBuilder(animation:p,builder:(context,_)=>Scaffold(
+  return AnimatedBuilder(animation:p,builder:(context,_)=>GlassScaffold(
    appBar:AppBar(title:Text(KayfyText.settings)),
    body:ListView(padding:const EdgeInsets.all(18),children:[
     Text(KayfyText.language,style:Theme.of(context).textTheme.titleMedium),const SizedBox(height:10),

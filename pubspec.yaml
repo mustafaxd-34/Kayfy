@@ -13,6 +13,7 @@ dependencies:
   supabase_flutter: ^2.8.0
   flutter_svg: ^2.0.10+1
   shared_preferences: ^2.3.2
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:
@@ -28,5 +29,7 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: build/kayfy_icon.png
+  image_path: assets/brand/kayfy_icon.png
+  adaptive_icon_background: "#013826"
+  adaptive_icon_foreground: assets/brand/kayfy_icon_foreground.png
   min_sdk_android: 23

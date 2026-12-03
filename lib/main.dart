@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_preferences.dart';
 import 'config/supabase_config.dart';
@@ -68,6 +69,7 @@ class KayfyApp extends StatelessWidget {
           title: 'Kayfy',
           debugShowCheckedModeBanner: false,
           locale: p.locale,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           supportedLocales: const [Locale('ar'), Locale('en')],
           themeMode: p.themeMode,
           theme: _theme(scheme(false), false),

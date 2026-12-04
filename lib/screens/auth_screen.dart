@@ -4,7 +4,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_preferences.dart';
 import '../widgets/glass.dart';
 
-const _green = Color(0xFF073B2E);
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -142,7 +141,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       style: TextStyle(
                         fontSize: 34,
                         fontWeight: FontWeight.w800,
-                        color: _green,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -209,23 +208,22 @@ class _AuthScreenState extends State<AuthScreen> {
                         child: Text(
                           _message!,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: _green),
+                          style: TextStyle(color: Theme.of(context).colorScheme.primary),
                         ),
                       ),
                     const SizedBox(height: 18),
                     FilledButton(
                       onPressed: _busy ? null : _submit,
                       style: FilledButton.styleFrom(
-                        backgroundColor: _green,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                                                padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
                       child: _busy
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: Theme.of(context).colorScheme.onPrimary,
                               ),
                             )
                           : Text(buttonText),

@@ -6,14 +6,25 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
+import '../widgets/avatar.dart';
+import '../widgets/emoji_data.dart';
 import '../widgets/glass.dart';
+import 'profile_screen.dart';
 
 typedef Msg = Map<String, dynamic>;
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.conversationId, required this.title});
+  const ChatScreen({
+    super.key,
+    required this.conversationId,
+    required this.title,
+    this.peerId,
+    this.avatarUrl,
+  });
   final String conversationId;
   final String title;
+  final String? peerId;
+  final String? avatarUrl;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -35,6 +46,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   bool _typingOther = false;
   bool _sending = false;
+  bool _showEmoji = false;
+  String _emojiCat = kEmojiCategories.keys.first;
+  final _inputFocus = FocusNode();
   Msg? _replyTo;
   Msg? _editing;
   int _lastCount = 0;
@@ -79,6 +93,9 @@ class _ChatScreenState extends State<ChatScreen> {
         .subscribe();
 
     _message.addListener(_onTyping);
+    _inputFocus.addListener(() {
+      if (_inputFocus.hasFocus && _showEmoji) setState(() => _showEmoji = false);
+    });
     _markRead();
     _loadNames();
   }
@@ -89,6 +106,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _typingOff?.cancel();
     if (_typingChannel != null) _client.removeChannel(_typingChannel!);
     _message.dispose();
+    _inputFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -303,14 +321,34 @@ class _ChatScreenState extends State<ChatScreen> {
     return GlassScaffold(
       appBar: glassAppBar(
         context,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
-            if (_typingOther)
-              Text(tr('يكتب الآن...', 'typing...'), style: const TextStyle(fontSize: 12)),
-          ],
+        title: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: widget.peerId == null
+              ? null
+              : () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ProfileScreen(userId: widget.peerId!))),
+          child: Row(children: [
+            KAvatar(
+                url: widget.avatarUrl,
+                name: widget.title,
+                radius: 19,
+                group: widget.peerId == null),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
+                  if (_typingOther)
+                    Text(tr('يكتب الآن...', 'typing...'),
+                        style: const TextStyle(fontSize: 12)),
+                ],
+              ),
+            ),
+          ]),
         ),
       ),
       body: Column(children: [
@@ -332,7 +370,12 @@ class _ChatScreenState extends State<ChatScreen> {
               return Center(child: Text(tr('تعذر تحميل الرسائل', 'Could not load messages')));
             }
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final rows = snap.data!;
+            // Realtime events can arrive out of order, so always sort by time here.
+            final rows = [...snap.data!]..sort((x, y) {
+              final c = DateTime.parse(x['created_at'] as String)
+                  .compareTo(DateTime.parse(y['created_at'] as String));
+              return c != 0 ? c : (x['id'] as String).compareTo(y['id'] as String);
+            });
             final members = ms.data ?? const <Msg>[];
             final reacts = (rs.data ?? const <Msg>[])
                 .where((r) => (r['emoji'] as String?)?.isNotEmpty ?? false)
@@ -383,11 +426,11 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _bubble(Msg row, Map<String, Msg> byId, List<Msg> reacts, List<Msg> members, bool isGroup) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final seed = KayfyPreferences.instance.seedColor;
+    final seed = scheme.primary;
     final mine = row['sender_id'] == _myId;
     final deleted = row['deleted_at'] != null;
     final created = DateTime.parse(row['created_at'] as String);
-    final textColor = mine ? Colors.white : scheme.onSurface;
+    final textColor = mine ? scheme.onPrimary : scheme.onSurface;
     final subColor = textColor.withValues(alpha: .7);
 
     final others = members.where((m) => m['user_id'] != _myId);
@@ -447,7 +490,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: .12),
-                            border: BorderDirectional(start: BorderSide(color: mine ? Colors.white : seed, width: 3)),
+                            border: BorderDirectional(start: BorderSide(color: mine ? scheme.onPrimary : seed, width: 3)),
                           ),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(replied['sender_id'] == _myId ? tr('أنت', 'You') : (_names[replied['sender_id']] ?? ''),
@@ -473,7 +516,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     if (mine && !deleted) ...[
                       const SizedBox(width: 4),
                       Icon(read ? Icons.done_all : Icons.done, size: 15,
-                          color: read ? Colors.lightBlueAccent : subColor),
+                          color: read ? (dark ? const Color(0xFF0B57D0) : const Color(0xFF8AD4FF)) : subColor),
                     ],
                   ]),
                 ],
@@ -532,7 +575,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _banner() {
     final editing = _editing != null;
     final m = editing ? _editing! : _replyTo!;
-    final seed = KayfyPreferences.instance.seedColor;
+    final seed = Theme.of(context).colorScheme.primary;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
       child: ClipRRect(
@@ -566,7 +609,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _composer() {
-    final seed = KayfyPreferences.instance.seedColor;
+    final scheme = Theme.of(context).colorScheme;
+    final seed = scheme.primary;
     return SafeArea(
       top: false,
       child: Padding(
@@ -578,12 +622,17 @@ class _ChatScreenState extends State<ChatScreen> {
             if (_replyTo != null || _editing != null) _banner(),
             Row(children: [
               IconButton(
+                onPressed: _toggleEmoji,
+                icon: Icon(_showEmoji ? Icons.keyboard_alt_outlined : Icons.emoji_emotions_outlined),
+              ),
+              IconButton(
                 onPressed: _sending || _editing != null ? null : _sendImage,
                 icon: const Icon(Icons.image_outlined),
               ),
               Expanded(
                 child: TextField(
                   controller: _message,
+                  focusNode: _inputFocus,
                   minLines: 1,
                   maxLines: 5,
                   textCapitalization: TextCapitalization.sentences,
@@ -597,15 +646,100 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               IconButton.filled(
                 onPressed: _sending ? null : _send,
-                style: IconButton.styleFrom(backgroundColor: seed, foregroundColor: Colors.white),
+                style: IconButton.styleFrom(backgroundColor: seed, foregroundColor: scheme.onPrimary),
                 icon: _sending
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: scheme.onPrimary))
                     : Icon(_editing != null ? Icons.check_rounded : Icons.send_rounded),
               ),
             ]),
+            if (_showEmoji) _emojiPanel(),
           ]),
         ),
       ),
+    );
+  }
+
+  void _toggleEmoji() {
+    if (_showEmoji) {
+      setState(() => _showEmoji = false);
+      _inputFocus.requestFocus();
+    } else {
+      FocusScope.of(context).unfocus();
+      setState(() => _showEmoji = true);
+    }
+  }
+
+  void _insertEmoji(String e) {
+    final t = _message.text;
+    final sel = _message.selection;
+    final start = sel.start < 0 ? t.length : sel.start;
+    final end = sel.end < 0 ? t.length : sel.end;
+    _message.value = TextEditingValue(
+      text: t.replaceRange(start, end, e),
+      selection: TextSelection.collapsed(offset: start + e.length),
+    );
+  }
+
+  void _backspaceEmoji() {
+    final t = _message.text;
+    if (t.isEmpty) return;
+    final sel = _message.selection;
+    final end = sel.end < 0 ? t.length : sel.end;
+    if (end == 0) return;
+    final before = t.substring(0, end).characters.skipLast(1).toString();
+    _message.value = TextEditingValue(
+      text: before + t.substring(end),
+      selection: TextSelection.collapsed(offset: before.length),
+    );
+  }
+
+  Widget _emojiPanel() {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 260,
+      child: Column(children: [
+        const Divider(height: 8),
+        SizedBox(
+          height: 42,
+          child: Row(children: [
+            Expanded(
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: kEmojiCategories.keys.map((c) {
+                  final active = c == _emojiCat;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => setState(() => _emojiCat = c),
+                    child: Container(
+                      width: 46,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: active ? scheme.primary.withValues(alpha: .25) : null,
+                      ),
+                      child: Text(c, style: const TextStyle(fontSize: 22)),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            IconButton(onPressed: _backspaceEmoji, icon: const Icon(Icons.backspace_outlined)),
+          ]),
+        ),
+        Expanded(
+          child: GridView.count(
+            crossAxisCount: 8,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            children: kEmojiCategories[_emojiCat]!
+                .map((e) => InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => _insertEmoji(e),
+                      child: Center(child: Text(e, style: const TextStyle(fontSize: 26))),
+                    ))
+                .toList(),
+          ),
+        ),
+      ]),
     );
   }
 }

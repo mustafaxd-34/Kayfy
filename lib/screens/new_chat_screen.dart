@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat_screen.dart';
 import '../app_preferences.dart';
+import '../widgets/avatar.dart';
 import '../widgets/glass.dart';
 
 
@@ -112,6 +113,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
             Navigator.of(context).pushReplacement(MaterialPageRoute(
               builder: (_) => ChatScreen(
                 conversationId: id,
+                peerId: directPerson['id'] as String?,
+                avatarUrl: directPerson['avatar_url'] as String?,
                 title: name.isNotEmpty ? name : '@${directPerson['username']}',
               ),
             ));
@@ -140,7 +143,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
         return name.isNotEmpty ? name : '@${directPerson?['username'] ?? 'user'}';
       })();
       Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => ChatScreen(conversationId: conversationId, title: chatTitle),
+        builder: (_) => ChatScreen(
+          conversationId: conversationId,
+          title: chatTitle,
+          peerId: directPerson?['id'] as String?,
+          avatarUrl: directPerson?['avatar_url'] as String?,
+        ),
       ));
     } catch (_) {
       if (mounted) {
@@ -210,7 +218,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                     final username = person['username'] as String? ?? '';
                     final selected = _selected.contains(id);
                     return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                      leading: KAvatar(url: person['avatar_url'] as String?, name: name.isNotEmpty ? name : username),
                       title: Text(name.isNotEmpty ? name : '@$username'),
                       subtitle: Text('@$username'),
                       trailing: _groupMode

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
+import '../widgets/avatar.dart';
 import '../widgets/glass.dart';
 import 'chat_screen.dart';
 import 'new_chat_screen.dart';
@@ -79,16 +80,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<Map<String, dynamic>> _enrich(
       Map<String, dynamic> chat, Map<String, dynamic> m) async {
-    final titleF = _chatTitle(chat);
+    final peerF = _chatPeer(chat);
     final lastF = _lastMessage(chat['id'] as String);
     final unreadF = _unread(chat['id'] as String, m['last_read_at'] as String);
-    final title = await titleF;
+    final peer = await peerF;
     final last = await lastF;
     final unread = await unreadF;
     return {
       'id': chat['id'],
       'kind': chat['kind'],
-      'title': title,
+      'title': peer['title'],
+      'peer_id': peer['peer_id'],
+      'avatar': peer['avatar'],
       'last': last,
       'unread': unread,
       'pinned': m['pinned'] == true,
@@ -120,8 +123,10 @@ class _HomeScreenState extends State<HomeScreen> {
     return res.count;
   }
 
-  Future<String> _chatTitle(Map<String, dynamic> chat) async {
-    if (chat['title'] != null) return chat['title'] as String;
+  Future<Map<String, String?>> _chatPeer(Map<String, dynamic> chat) async {
+    if (chat['title'] != null) {
+      return {'title': chat['title'] as String, 'peer_id': null, 'avatar': null};
+    }
     final members = await _client
         .from('conversation_members')
         .select('user_id')
@@ -130,21 +135,32 @@ class _HomeScreenState extends State<HomeScreen> {
         .map((e) => e['user_id'] as String)
         .where((id) => id != _userId)
         .toList();
-    if (otherIds.isEmpty) return tr('محادثة جديدة', 'New chat');
+    if (otherIds.isEmpty) {
+      return {'title': tr('محادثة جديدة', 'New chat'), 'peer_id': null, 'avatar': null};
+    }
     final profile = await _client
         .from('profiles')
-        .select('display_name, username')
+        .select('display_name, username, avatar_url')
         .eq('id', otherIds.first)
         .maybeSingle();
-    if (profile == null) return tr('مستخدم', 'User');
+    if (profile == null) {
+      return {'title': tr('مستخدم', 'User'), 'peer_id': otherIds.first, 'avatar': null};
+    }
     final name = (profile['display_name'] as String?)?.trim() ?? '';
-    return name.isNotEmpty ? name : '@${profile['username'] ?? 'user'}';
+    return {
+      'title': name.isNotEmpty ? name : '@${profile['username'] ?? 'user'}',
+      'peer_id': otherIds.first,
+      'avatar': profile['avatar_url'] as String?,
+    };
   }
 
   Future<void> _openChat(Map<String, dynamic> item) async {
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ChatScreen(
-          conversationId: item['id'] as String, title: item['title'] as String),
+          conversationId: item['id'] as String,
+          title: item['title'] as String,
+          peerId: item['peer_id'] as String?,
+          avatarUrl: item['avatar'] as String?),
     ));
     _refresh();
   }
@@ -249,7 +265,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final seed = KayfyPreferences.instance.seedColor;
+    final scheme = Theme.of(context).colorScheme;
+    final seed = scheme.primary;
     return GlassScaffold(
       appBar: glassAppBar(
         context,
@@ -271,7 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
       floatingActionButton: FloatingActionButton(
         onPressed: _newChat,
         backgroundColor: seed,
-        foregroundColor: Colors.white,
+        foregroundColor: scheme.onPrimary,
         child: const Icon(Icons.chat_rounded),
       ),
       body: Column(children: [
@@ -346,6 +363,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _tile(Map<String, dynamic> c, Color seed) {
+    final onSeed = Theme.of(context).colorScheme.onPrimary;
     final title = c['title'] as String;
     final unread = c['unread'] as int;
     final muted = c['muted'] == true;
@@ -357,14 +375,11 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _openChat(c),
           onLongPress: () => _chatMenu(c),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          leading: CircleAvatar(
-            radius: 25,
-            backgroundColor: seed.withValues(alpha: .85),
-            child: c['kind'] == 'group'
-                ? const Icon(Icons.groups_rounded, color: Colors.white)
-                : Text(title.isNotEmpty ? title.characters.first.toUpperCase() : 'K',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
+          leading: KAvatar(
+              url: c['avatar'] as String?,
+              name: title,
+              radius: 25,
+              group: c['kind'] == 'group'),
           title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(_preview(c['last'] as Map<String, dynamic>?),
@@ -386,7 +401,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: muted ? Colors.grey : seed,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                    child: Text('$unread', style: TextStyle(color: muted ? Colors.white : onSeed, fontSize: 12, fontWeight: FontWeight.bold)),
                   ),
               ]),
             ],

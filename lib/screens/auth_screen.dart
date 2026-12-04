@@ -135,7 +135,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'Kayfy',
                       textAlign: TextAlign.center,
                       style: TextStyle(

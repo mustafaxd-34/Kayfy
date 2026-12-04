@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_preferences.dart';
 
 String fmtTime(DateTime d) =>
@@ -37,11 +38,13 @@ class GlassBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final seed = KayfyPreferences.instance.seedColor;
+    final seed = Theme.of(context).colorScheme.primary;
     final base = dark
         ? const [Color(0xFF07130F), Color(0xFF0D2A22)]
         : const [Color(0xFFEAF5EF), Color(0xFFD7EBE2)];
-    return Stack(children: [
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Stack(children: [
       Positioned.fill(
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -60,7 +63,7 @@ class GlassBackground extends StatelessWidget {
           left: -70,
           child: _Blob(Color.lerp(seed, Colors.purple, .5)!.withValues(alpha: dark ? .35 : .22), 240)),
       Positioned.fill(child: child),
-    ]);
+    ]));
   }
 }
 

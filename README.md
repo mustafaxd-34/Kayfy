@@ -15,6 +15,7 @@ Kayfy is an Android-first messaging app built with Flutter and Supabase.
 - Read receipts (✓ / ✓✓), typing indicator, unread badges.
 - Pin, mute and archive chats; chat filters and search.
 - Image messages (private Supabase Storage bucket).
+- Emoji keyboard, profile picture, bio and name editing (Settings), contact info page.
 
 ## Run locally
 1. Install Flutter stable, Android Studio, and Java 17.

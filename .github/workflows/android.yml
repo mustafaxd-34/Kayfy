@@ -71,7 +71,7 @@ jobs:
                   return True
               for i, l in enumerate(lines):
                   if "com.android.application" in l:
-                      indent = re.match(r"\\s*", l).group(0)
+                      indent = re.match(r"\s*", l).group(0)
                       lines.insert(i + 1, indent + new_line_builder(path))
                       p.write_text("\n".join(lines), encoding="utf-8")
                       return True
@@ -110,8 +110,24 @@ jobs:
             }
           }
           EOF
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.yaml') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Build release APK (retries on network errors)
+        run: |
+          for attempt in 1 2 3 4; do
+            if flutter build apk --release; then
+              exit 0
+            fi
+            echo "Build attempt $attempt failed (often a temporary Maven 429). Retrying in $((attempt * 45))s..."
+            sleep $((attempt * 45))
+          done
+          exit 1
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

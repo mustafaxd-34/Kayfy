@@ -5,21 +5,38 @@ class KayfyPreferences extends ChangeNotifier {
   static final instance = KayfyPreferences._();
   Locale _locale = const Locale('ar');
   ThemeMode _themeMode = ThemeMode.light;
-  Color _seedColor = const Color(0xFF073B2E);
+  Color _seedColor = const Color(0xFF00A884);
+  String _wallpaper = '';
+  double _textScale = 1.0;
+  bool _banners = true;
+  bool _showLastSeen = true;
   Locale get locale => _locale;
   ThemeMode get themeMode => _themeMode;
   Color get seedColor => _seedColor;
+  /// '' = none, 'preset:N' = gradient preset, otherwise a local image path.
+  String get wallpaper => _wallpaper;
+  double get textScale => _textScale;
+  bool get banners => _banners;
+  bool get showLastSeen => _showLastSeen;
   bool get isArabic => _locale.languageCode == 'ar';
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     _locale = Locale(p.getString('language') ?? 'ar');
     _themeMode = p.getString('theme') == 'dark' ? ThemeMode.dark : ThemeMode.light;
-    _seedColor = Color(p.getInt('seedColor') ?? 0xFF073B2E);
+    _seedColor = Color(p.getInt('accent') ?? 0xFF00A884);
+    _wallpaper = p.getString('wallpaper') ?? '';
+    _textScale = p.getDouble('textScale') ?? 1.0;
+    _banners = p.getBool('banners') ?? true;
+    _showLastSeen = p.getBool('showLastSeen') ?? true;
     notifyListeners();
   }
   Future<void> setLanguage(String v) async { _locale=Locale(v); final p=await SharedPreferences.getInstance(); await p.setString('language',v); notifyListeners(); }
   Future<void> setTheme(ThemeMode v) async { _themeMode=v; final p=await SharedPreferences.getInstance(); await p.setString('theme',v==ThemeMode.dark?'dark':'light'); notifyListeners(); }
-  Future<void> setSeedColor(Color v) async { _seedColor=v; final p=await SharedPreferences.getInstance(); await p.setInt('seedColor',v.toARGB32()); notifyListeners(); }
+  Future<void> setSeedColor(Color v) async { _seedColor=v; final p=await SharedPreferences.getInstance(); await p.setInt('accent',v.toARGB32()); notifyListeners(); }
+  Future<void> setWallpaper(String v) async { _wallpaper=v; final p=await SharedPreferences.getInstance(); await p.setString('wallpaper',v); notifyListeners(); }
+  Future<void> setTextScale(double v) async { _textScale=v; final p=await SharedPreferences.getInstance(); await p.setDouble('textScale',v); notifyListeners(); }
+  Future<void> setBanners(bool v) async { _banners=v; final p=await SharedPreferences.getInstance(); await p.setBool('banners',v); notifyListeners(); }
+  Future<void> setShowLastSeen(bool v) async { _showLastSeen=v; final p=await SharedPreferences.getInstance(); await p.setBool('showLastSeen',v); notifyListeners(); }
 }
 class KayfyText {
  static bool get ar=>KayfyPreferences.instance.isArabic;

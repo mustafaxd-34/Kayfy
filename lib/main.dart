@@ -6,6 +6,7 @@ import 'app_preferences.dart';
 import 'config/supabase_config.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_screen.dart';
+import 'services/push_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,6 +27,7 @@ Future<void> main() async {
         ),
       );
   await KayfyPreferences.instance.load();
+  await PushService.init();
   if (SupabaseConfig.isConfigured) {
     await Supabase.initialize(
         url: SupabaseConfig.url, publishableKey: SupabaseConfig.publishableKey);
@@ -33,29 +35,86 @@ Future<void> main() async {
   runApp(const KayfyApp());
 }
 
-ThemeData _theme(ColorScheme scheme, bool dark) => ThemeData(
-      useMaterial3: true,
-      colorScheme: scheme,
-      scaffoldBackgroundColor:
-          dark ? const Color(0xFF07130F) : const Color(0xFFEAF5EF),
-      appBarTheme: AppBarTheme(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        foregroundColor: scheme.onSurface,
-        systemOverlayStyle:
-            dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+ThemeData _theme(Color accent, bool dark) {
+  final text = dark ? const Color(0xFFE9EDEF) : const Color(0xFF111B21);
+  final sub = dark ? const Color(0xFF8696A0) : const Color(0xFF667781);
+  final bar = dark ? const Color(0xFF1F2C34) : const Color(0xFFF7F7F7);
+  final surface = dark ? const Color(0xFF111B21) : Colors.white;
+  final scheme = ColorScheme.fromSeed(
+    seedColor: accent,
+    brightness: dark ? Brightness.dark : Brightness.light,
+  ).copyWith(
+    primary: accent,
+    onPrimary: Colors.white,
+    surface: surface,
+    onSurface: text,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    fontFamily: 'IBMPlexSansArabic',
+    colorScheme: scheme,
+    scaffoldBackgroundColor: surface,
+    appBarTheme: AppBarTheme(
+      backgroundColor: bar,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      foregroundColor: text,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+          fontFamily: 'IBMPlexSansArabic',
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+          color: text),
+      systemOverlayStyle:
+          dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: bar,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: Colors.transparent,
+      elevation: 0,
+      height: 62,
+      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+          fontFamily: 'IBMPlexSansArabic',
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: s.contains(WidgetState.selected) ? accent : sub)),
+      iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
+          size: 26, color: s.contains(WidgetState.selected) ? accent : sub)),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: dark ? const Color(0xFF202C33) : const Color(0xFFF0F2F5),
+      border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+    ),
+    dividerTheme: DividerThemeData(
+        color: dark ? const Color(0x33FFFFFF) : const Color(0x1F000000),
+        thickness: .5,
+        space: .5),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: dark ? const Color(0xFF1F2C34) : Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: accent,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: Colors.white.withValues(alpha: dark ? .08 : .6),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-      ),
-      bottomSheetTheme: const BottomSheetThemeData(
-          backgroundColor: Colors.transparent, elevation: 0),
-    );
+    ),
+    chipTheme: ChipThemeData(
+      shape: const StadiumBorder(),
+      side: BorderSide.none,
+      backgroundColor: dark ? const Color(0xFF202C33) : const Color(0xFFF0F2F5),
+      selectedColor: accent.withValues(alpha: .22),
+    ),
+  );
+}
 
 class KayfyApp extends StatelessWidget {
   const KayfyApp({super.key});
@@ -65,9 +124,6 @@ class KayfyApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: p,
       builder: (context, _) {
-        ColorScheme scheme(bool dark) => ColorScheme.fromSeed(
-            seedColor: p.seedColor,
-            brightness: dark ? Brightness.dark : Brightness.light);
         return MaterialApp(
           title: 'Kayfy',
           debugShowCheckedModeBanner: false,
@@ -75,11 +131,15 @@ class KayfyApp extends StatelessWidget {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           supportedLocales: const [Locale('ar'), Locale('en')],
           themeMode: p.themeMode,
-          theme: _theme(scheme(false), false),
-          darkTheme: _theme(scheme(true), true),
-          builder: (context, child) => Directionality(
-            textDirection: p.isArabic ? TextDirection.rtl : TextDirection.ltr,
-            child: child ?? const SizedBox.shrink(),
+          theme: _theme(p.seedColor, false),
+          darkTheme: _theme(p.seedColor, true),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(p.textScale)),
+            child: Directionality(
+              textDirection: p.isArabic ? TextDirection.rtl : TextDirection.ltr,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           home: !SupabaseConfig.isConfigured
               ? const Scaffold(

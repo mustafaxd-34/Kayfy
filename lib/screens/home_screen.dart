@@ -1,14 +1,19 @@
 import 'dart:async';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
+import '../services/chat_service.dart';
+import '../services/push_service.dart';
 import '../widgets/avatar.dart';
 import '../widgets/glass.dart';
 import 'chat_screen.dart';
 import 'new_chat_screen.dart';
 import 'settings_screen.dart';
+import 'starred_screen.dart';
 
+/// App shell: bottom tab bar with labels (Chats / Starred / Settings).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -16,7 +21,199 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  SupabaseClient get _client => Supabase.instance.client;
+  String get _me => _client.auth.currentUser!.id;
+
+  int _tab = 0;
+  Timer? _pingTimer;
+  Timer? _deliverDebounce;
+  Timer? _bannerTimer;
+  RealtimeChannel? _channel;
+  OverlayEntry? _banner;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    PushService.registerForUser();
+    _touch();
+    _markDelivered();
+    _pingTimer = Timer.periodic(const Duration(seconds: 30), (_) => _touch());
+    _channel = _client
+        .channel('banner-messages')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'messages',
+          callback: (payload) => _onIncoming(payload.newRecord),
+        )
+        .subscribe();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pingTimer?.cancel();
+    _deliverDebounce?.cancel();
+    _bannerTimer?.cancel();
+    _banner?.remove();
+    if (_channel != null) _client.removeChannel(_channel!);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _touch();
+      _markDelivered();
+    }
+  }
+
+  Future<void> _touch() async {
+    try {
+      await _client.from('profiles').update({
+        'last_seen_at': KayfyPreferences.instance.showLastSeen
+            ? DateTime.now().toUtc().toIso8601String()
+            : null,
+      }).eq('id', _me);
+    } catch (_) {}
+  }
+
+  Future<void> _markDelivered() async {
+    try {
+      await _client
+          .from('conversation_members')
+          .update({'last_delivered_at': DateTime.now().toUtc().toIso8601String()})
+          .eq('user_id', _me);
+    } catch (_) {}
+  }
+
+  void _onIncoming(Map<String, dynamic> rec) {
+    if (rec['sender_id'] == _me) return;
+    _deliverDebounce?.cancel();
+    _deliverDebounce = Timer(const Duration(seconds: 1), _markDelivered);
+    _showBanner(rec);
+  }
+
+  Future<void> _showBanner(Map<String, dynamic> rec) async {
+    final convId = rec['conversation_id'] as String;
+    if (ActiveChat.id == convId || !KayfyPreferences.instance.banners) return;
+    try {
+      final mem = await _client
+          .from('conversation_members')
+          .select('muted')
+          .eq('conversation_id', convId)
+          .eq('user_id', _me)
+          .maybeSingle();
+      if (mem?['muted'] == true) return;
+      final info = await ChatService.conversationInfo(convId);
+      final sender = await _client
+          .from('profiles')
+          .select('display_name, username')
+          .eq('id', rec['sender_id'] as String)
+          .maybeSingle();
+      final sName = ((sender?['display_name'] as String?)?.trim().isNotEmpty ?? false)
+          ? (sender!['display_name'] as String).trim()
+          : '@${sender?['username'] ?? ''}';
+      final isGroup = info?['kind'] == 'group';
+      final title = isGroup ? '$sName • ${info?['title'] ?? ''}' : (info?['title'] ?? sName);
+      final body = ChatService.previewOf(rec);
+      if (!mounted) return;
+      _banner?.remove();
+      _bannerTimer?.cancel();
+      final entry = OverlayEntry(
+        builder: (ctx) => Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Material(
+                color: KColors.card(ctx),
+                elevation: 8,
+                borderRadius: BorderRadius.circular(16),
+                child: ListTile(
+                  onTap: () {
+                    _hideBanner();
+                    _open(convId);
+                  },
+                  leading: KAvatar(
+                      url: info?['avatar'], name: info?['title'] ?? sName, radius: 20, group: isGroup),
+                  title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      _banner = entry;
+      Overlay.of(context).insert(entry);
+      _bannerTimer = Timer(const Duration(seconds: 4), _hideBanner);
+    } catch (_) {}
+  }
+
+  void _hideBanner() {
+    _banner?.remove();
+    _banner = null;
+  }
+
+  Future<void> _open(String convId) async {
+    final info = await ChatService.conversationInfo(convId);
+    if (info == null || !mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatScreen(
+        conversationId: convId,
+        title: info['title'] ?? '',
+        peerId: info['peer_id'],
+        avatarUrl: info['avatar'],
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _tab,
+        children: const [ChatsPage(), StarredScreen(), SettingsScreen()],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(CupertinoIcons.chat_bubble_2),
+            selectedIcon: const Icon(CupertinoIcons.chat_bubble_2_fill),
+            label: tr('المحادثات', 'Chats'),
+          ),
+          NavigationDestination(
+            icon: const Icon(CupertinoIcons.star),
+            selectedIcon: const Icon(CupertinoIcons.star_fill),
+            label: tr('المميزة', 'Starred'),
+          ),
+          NavigationDestination(
+            icon: const Icon(CupertinoIcons.settings),
+            selectedIcon: const Icon(CupertinoIcons.settings_solid),
+            label: tr('الإعدادات', 'Settings'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ChatsPage extends StatefulWidget {
+  const ChatsPage({super.key});
+
+  @override
+  State<ChatsPage> createState() => _ChatsPageState();
+}
+
+class _ChatsPageState extends State<ChatsPage> {
   SupabaseClient get _client => Supabase.instance.client;
   String get _userId => _client.auth.currentUser!.id;
 
@@ -29,8 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _future = _load();
-    // New messages anywhere refresh the list (RLS limits events to my chats).
+    _future = ChatService.loadChats();
     _channel = _client
         .channel('home-messages')
         .onPostgresChanges(
@@ -55,103 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _refresh() {
-    if (mounted) setState(() => _future = _load());
-  }
-
-  Future<List<Map<String, dynamic>>> _load() async {
-    final mem = await _client
-        .from('conversation_members')
-        .select('conversation_id, pinned, muted, archived, last_read_at')
-        .eq('user_id', _userId);
-    if (mem.isEmpty) return [];
-    final byId = {for (final m in mem) m['conversation_id'] as String: m};
-    final chats = await _client
-        .from('conversations')
-        .select('id, kind, title, updated_at')
-        .inFilter('id', byId.keys.toList());
-    final items = await Future.wait(
-        chats.map((c) => _enrich(c, byId[c['id'] as String]!)));
-    items.sort((a, b) {
-      if (a['pinned'] != b['pinned']) return (a['pinned'] as bool) ? -1 : 1;
-      return (b['sort'] as String).compareTo(a['sort'] as String);
-    });
-    return items;
-  }
-
-  Future<Map<String, dynamic>> _enrich(
-      Map<String, dynamic> chat, Map<String, dynamic> m) async {
-    final peerF = _chatPeer(chat);
-    final lastF = _lastMessage(chat['id'] as String);
-    final unreadF = _unread(chat['id'] as String, m['last_read_at'] as String);
-    final peer = await peerF;
-    final last = await lastF;
-    final unread = await unreadF;
-    return {
-      'id': chat['id'],
-      'kind': chat['kind'],
-      'title': peer['title'],
-      'peer_id': peer['peer_id'],
-      'avatar': peer['avatar'],
-      'last': last,
-      'unread': unread,
-      'pinned': m['pinned'] == true,
-      'muted': m['muted'] == true,
-      'archived': m['archived'] == true,
-      'sort': (last?['created_at'] ?? chat['updated_at']) as String,
-    };
-  }
-
-  Future<Map<String, dynamic>?> _lastMessage(String id) async {
-    final rows = await _client
-        .from('messages')
-        .select('content, message_type, sender_id, created_at, deleted_at')
-        .eq('conversation_id', id)
-        .order('created_at', ascending: false)
-        .limit(1);
-    return rows.isEmpty ? null : rows.first;
-  }
-
-  Future<int> _unread(String id, String since) async {
-    final res = await _client
-        .from('messages')
-        .select('id')
-        .eq('conversation_id', id)
-        .neq('sender_id', _userId)
-        .gt('created_at', since)
-        .isFilter('deleted_at', null)
-        .count(CountOption.exact);
-    return res.count;
-  }
-
-  Future<Map<String, String?>> _chatPeer(Map<String, dynamic> chat) async {
-    if (chat['title'] != null) {
-      return {'title': chat['title'] as String, 'peer_id': null, 'avatar': null};
-    }
-    final members = await _client
-        .from('conversation_members')
-        .select('user_id')
-        .eq('conversation_id', chat['id'] as String);
-    final otherIds = members
-        .map((e) => e['user_id'] as String)
-        .where((id) => id != _userId)
-        .toList();
-    if (otherIds.isEmpty) {
-      return {'title': tr('محادثة جديدة', 'New chat'), 'peer_id': null, 'avatar': null};
-    }
-    final profile = await _client
-        .from('profiles')
-        .select('display_name, username, avatar_url')
-        .eq('id', otherIds.first)
-        .maybeSingle();
-    if (profile == null) {
-      return {'title': tr('مستخدم', 'User'), 'peer_id': otherIds.first, 'avatar': null};
-    }
-    final name = (profile['display_name'] as String?)?.trim() ?? '';
-    return {
-      'title': name.isNotEmpty ? name : '@${profile['username'] ?? 'user'}',
-      'peer_id': otherIds.first,
-      'avatar': profile['avatar_url'] as String?,
-    };
+    if (mounted) setState(() => _future = ChatService.loadChats());
   }
 
   Future<void> _openChat(Map<String, dynamic> item) async {
@@ -184,49 +284,38 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _chatMenu(Map<String, dynamic> item) {
     final id = item['id'] as String;
+    Widget tile(IconData icon, String text, String column, bool current) => ListTile(
+          leading: Icon(icon),
+          title: Text(text),
+          onTap: () {
+            Navigator.pop(context);
+            _setFlag(id, column, !current);
+          },
+        );
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Glass(
-            radius: 26,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              ListTile(
-                leading: Icon(item['pinned'] == true ? Icons.push_pin : Icons.push_pin_outlined),
-                title: Text(item['pinned'] == true ? tr('إلغاء التثبيت', 'Unpin') : tr('تثبيت', 'Pin')),
-                onTap: () { Navigator.pop(ctx); _setFlag(id, 'pinned', item['pinned'] != true); },
-              ),
-              ListTile(
-                leading: Icon(item['muted'] == true ? Icons.volume_up_outlined : Icons.volume_off_outlined),
-                title: Text(item['muted'] == true ? tr('إلغاء الكتم', 'Unmute') : tr('كتم', 'Mute')),
-                onTap: () { Navigator.pop(ctx); _setFlag(id, 'muted', item['muted'] != true); },
-              ),
-              ListTile(
-                leading: Icon(item['archived'] == true ? Icons.unarchive_outlined : Icons.archive_outlined),
-                title: Text(item['archived'] == true ? tr('إلغاء الأرشفة', 'Unarchive') : tr('أرشفة', 'Archive')),
-                onTap: () { Navigator.pop(ctx); _setFlag(id, 'archived', item['archived'] != true); },
-              ),
-            ]),
-          ),
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: 8),
+          tile(item['pinned'] == true ? Icons.push_pin : Icons.push_pin_outlined,
+              item['pinned'] == true ? tr('إلغاء التثبيت', 'Unpin') : tr('تثبيت', 'Pin'),
+              'pinned', item['pinned'] == true),
+          tile(item['muted'] == true ? Icons.volume_up_outlined : Icons.volume_off_outlined,
+              item['muted'] == true ? tr('إلغاء الكتم', 'Unmute') : tr('كتم', 'Mute'),
+              'muted', item['muted'] == true),
+          tile(item['archived'] == true ? Icons.unarchive_outlined : Icons.archive_outlined,
+              item['archived'] == true ? tr('إلغاء الأرشفة', 'Unarchive') : tr('أرشفة', 'Archive'),
+              'archived', item['archived'] == true),
+          const SizedBox(height: 8),
+        ]),
       ),
     );
   }
 
   String _preview(Map<String, dynamic>? last) {
     if (last == null) return tr('ابدأ المحادثة', 'Say hi 👋');
-    final mine = last['sender_id'] == _userId;
-    String body;
-    if (last['deleted_at'] != null) {
-      body = tr('تم حذف هذه الرسالة', 'This message was deleted');
-    } else if (last['message_type'] == 'image') {
-      body = tr('📷 صورة', '📷 Photo');
-    } else {
-      body = (last['content'] as String?) ?? '';
-    }
-    return mine ? '${tr('أنت: ', 'You: ')}$body' : body;
+    final body = ChatService.previewOf(last);
+    return last['sender_id'] == _userId ? '${tr('أنت: ', 'You: ')}$body' : body;
   }
 
   String _timeLabel(Map<String, dynamic> item) {
@@ -254,64 +343,66 @@ class _HomeScreenState extends State<HomeScreen> {
     }).toList();
   }
 
-  Widget _chip(String key, String label) => Padding(
-        padding: const EdgeInsetsDirectional.only(end: 8),
-        child: ChoiceChip(
-          label: Text(label),
-          selected: _filter == key,
-          onSelected: (_) => setState(() => _filter = key),
+  Widget _chip(String key, String label) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final sel = _filter == key;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: GestureDetector(
+        onTap: () => setState(() => _filter = key),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: sel ? accent.withValues(alpha: .18) : KColors.field(context),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: sel ? accent : KColors.sub(context))),
         ),
-      );
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final seed = scheme.primary;
-    return GlassScaffold(
-      appBar: glassAppBar(
-        context,
-        title: const Text('Kayfy', style: TextStyle(fontWeight: FontWeight.w800)),
-        actions: [
-          IconButton(
-            tooltip: KayfyText.settings,
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-            icon: const Icon(Icons.settings_outlined),
-          ),
-          IconButton(
-            tooltip: KayfyText.logout,
-            onPressed: () => _client.auth.signOut(),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _newChat,
-        backgroundColor: seed,
-        foregroundColor: scheme.onPrimary,
-        child: const Icon(Icons.chat_rounded),
-      ),
-      body: Column(children: [
+    final accent = Theme.of(context).colorScheme.primary;
+    return SafeArea(
+      bottom: false,
+      child: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-          child: Glass(
-            radius: 24,
-            child: TextField(
-              onChanged: (v) => setState(() => _query = v.trim()),
-              decoration: InputDecoration(
-                hintText: tr('ابحث في المحادثات', 'Search chats'),
-                prefixIcon: const Icon(Icons.search),
-                filled: false,
-                border: InputBorder.none,
-              ),
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+          child: Row(children: [
+            Expanded(
+              child: Text(tr('المحادثات', 'Chats'),
+                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
+            ),
+            IconButton(
+              tooltip: tr('محادثة جديدة', 'New chat'),
+              onPressed: _newChat,
+              icon: Icon(CupertinoIcons.plus_circle_fill, color: accent, size: 30),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: TextField(
+            onChanged: (v) => setState(() => _query = v.trim()),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: tr('بحث', 'Search'),
+              prefixIcon: const Icon(CupertinoIcons.search, size: 20),
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
             ),
           ),
         ),
         SizedBox(
-          height: 44,
+          height: 40,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             children: [
               _chip('all', tr('الكل', 'All')),
               _chip('unread', tr('غير مقروءة', 'Unread')),
@@ -320,6 +411,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 4),
         Expanded(
           child: RefreshIndicator(
             onRefresh: () async => _refresh(),
@@ -331,7 +423,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 120),
                     const Icon(Icons.cloud_off, size: 44),
                     const SizedBox(height: 12),
-                    Center(child: Text('${tr('تعذر تحميل المحادثات', 'Could not load chats')}: ${snapshot.error}')),
+                    Center(child: Text(tr('تعذر تحميل المحادثات', 'Could not load chats'))),
                   ]);
                 }
                 if (!snapshot.hasData) {
@@ -341,18 +433,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (chats.isEmpty) {
                   return ListView(children: [
                     const SizedBox(height: 90),
-                    Icon(Icons.forum_outlined, size: 68, color: seed.withValues(alpha: .7)),
+                    Icon(CupertinoIcons.chat_bubble_2, size: 68, color: KColors.sub(context)),
                     const SizedBox(height: 18),
-                    Center(child: Text(KayfyText.noChats, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                    Center(
+                        child: Text(KayfyText.noChats,
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
                     const SizedBox(height: 8),
                     Center(child: Text(KayfyText.startChat)),
                   ]);
                 }
                 return ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
                   itemCount: chats.length,
-                  itemBuilder: (context, i) => _tile(chats[i], seed),
+                  itemBuilder: (context, i) => _tile(chats[i], accent),
                 );
               },
             ),
@@ -362,51 +455,70 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _tile(Map<String, dynamic> c, Color seed) {
-    final onSeed = Theme.of(context).colorScheme.onPrimary;
+  Widget _tile(Map<String, dynamic> c, Color accent) {
     final title = c['title'] as String;
     final unread = c['unread'] as int;
     final muted = c['muted'] == true;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Glass(
-        radius: 22,
-        child: ListTile(
-          onTap: () => _openChat(c),
-          onLongPress: () => _chatMenu(c),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          leading: KAvatar(
+    final sub = KColors.sub(context);
+    return InkWell(
+      onTap: () => _openChat(c),
+      onLongPress: () => _chatMenu(c),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 16, right: 16),
+        child: Row(children: [
+          KAvatar(
               url: c['avatar'] as String?,
               name: title,
-              radius: 25,
+              radius: 27,
               group: c['kind'] == 'group'),
-          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(_preview(c['last'] as Map<String, dynamic>?),
-              maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(_timeLabel(c), style: TextStyle(fontSize: 12, color: unread > 0 && !muted ? seed : null)),
-              const SizedBox(height: 4),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                if (muted) const Icon(Icons.volume_off, size: 15),
-                if (c['pinned'] == true) const Icon(Icons.push_pin, size: 15),
-                if (unread > 0)
-                  Container(
-                    margin: const EdgeInsetsDirectional.only(start: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: muted ? Colors.grey : seed,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text('$unread', style: TextStyle(color: muted ? Colors.white : onSeed, fontSize: 12, fontWeight: FontWeight.bold)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: KColors.sep(context), width: .5))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600)),
                   ),
+                  Text(_timeLabel(c),
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          color: unread > 0 && !muted ? accent : sub)),
+                ]),
+                const SizedBox(height: 3),
+                Row(children: [
+                  Expanded(
+                    child: Text(_preview(c['last'] as Map<String, dynamic>?),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14.5, color: sub)),
+                  ),
+                  if (muted) Icon(Icons.volume_off, size: 15, color: sub),
+                  if (c['pinned'] == true) Icon(Icons.push_pin, size: 15, color: sub),
+                  if (unread > 0)
+                    Container(
+                      margin: const EdgeInsetsDirectional.only(start: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      constraints: const BoxConstraints(minWidth: 22),
+                      decoration: BoxDecoration(
+                        color: muted ? sub : accent,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text('$unread',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                    ),
+                ]),
               ]),
-            ],
+            ),
           ),
-        ),
+        ]),
       ),
     );
   }

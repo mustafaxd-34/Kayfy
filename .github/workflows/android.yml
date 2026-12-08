@@ -37,6 +37,12 @@ jobs:
           permission = '    <uses-permission android:name="android.permission.INTERNET"/>'
           if "android.permission.INTERNET" not in content:
               content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + chr(10) + permission, content, count=1)
+          mic = '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>'
+          notif = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>'
+          if "android.permission.POST_NOTIFICATIONS" not in content:
+              content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + chr(10) + notif, content, count=1)
+          if "android.permission.RECORD_AUDIO" not in content:
+              content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + chr(10) + mic, content, count=1)
           intent_filter = '''            <intent-filter>
                           <action android:name="android.intent.action.VIEW" />
                           <category android:name="android.intent.category.DEFAULT" />
@@ -48,6 +54,44 @@ jobs:
           manifest.write_text(content, encoding="utf-8")
           print("Android INTERNET permission and Kayfy deep link are present.")
           PY
+      - name: Enable Firebase push (only if google-services.json exists)
+        run: |
+          if [ -f google-services.json ]; then
+            cp google-services.json android/app/google-services.json
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          def patch(path, new_line_builder):
+              p = Path(path)
+              if not p.exists():
+                  return False
+              lines = p.read_text(encoding="utf-8").split("\n")
+              if any("com.google.gms.google-services" in l for l in lines):
+                  return True
+              for i, l in enumerate(lines):
+                  if "com.android.application" in l:
+                      indent = re.match(r"\\s*", l).group(0)
+                      lines.insert(i + 1, indent + new_line_builder(path))
+                      p.write_text("\n".join(lines), encoding="utf-8")
+                      return True
+              return False
+
+          def settings_line(path):
+              return ('id("com.google.gms.google-services") version "4.4.2" apply false'
+                      if path.endswith(".kts") else 'id "com.google.gms.google-services" version "4.4.2" apply false')
+
+          def app_line(path):
+              return ('id("com.google.gms.google-services")'
+                      if path.endswith(".kts") else 'id "com.google.gms.google-services"')
+
+          ok1 = patch("android/settings.gradle.kts", settings_line) or patch("android/settings.gradle", settings_line)
+          ok2 = patch("android/app/build.gradle.kts", app_line) or patch("android/app/build.gradle", app_line)
+          print("google-services plugin patched:", ok1, ok2)
+          PY
+          else
+            echo "No google-services.json found: building without push notifications."
+          fi
       - name: Install dependencies
         run: flutter pub get
       - name: Generate Android launcher icons

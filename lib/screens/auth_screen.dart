@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_preferences.dart';
 import '../widgets/glass.dart';
+import 'forgot_password_screen.dart';
 
 
 class AuthScreen extends StatefulWidget {
@@ -228,6 +229,14 @@ class _AuthScreenState extends State<AuthScreen> {
                             )
                           : Text(buttonText),
                     ),
+                    if (!_register)
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => ForgotPasswordScreen(initialEmail: _email.text.trim()))),
+                        child: Text(tr('نسيت كلمة المرور؟', 'Forgot password?')),
+                      ),
                       TextButton(
                         onPressed: _busy
                             ? null

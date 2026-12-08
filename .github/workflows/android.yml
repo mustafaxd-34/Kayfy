@@ -110,6 +110,27 @@ jobs:
             }
           }
           EOF
+      - name: Raise compileSdk to 36 (needed by newer plugins)
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          done = False
+          for name in ("android/app/build.gradle.kts", "android/app/build.gradle"):
+              p = Path(name)
+              if not p.exists():
+                  continue
+              t = p.read_text(encoding="utf-8")
+              n = re.sub(r"compileSdk(Version)?\s*=?\s*flutter\.compileSdkVersion",
+                         "compileSdk = 36" if name.endswith(".kts") else "compileSdk 36", t)
+              if n != t:
+                  p.write_text(n, encoding="utf-8")
+                  done = True
+              print(name, "patched" if n != t else "no flutter.compileSdkVersion found")
+              for line in n.splitlines():
+                  if "compileSdk" in line:
+                      print("  ", line.strip())
+          PY
       - name: Cache Gradle
         uses: actions/cache@v4
         with:

@@ -131,6 +131,23 @@ jobs:
                   if "compileSdk" in line:
                       print("  ", line.strip())
           PY
+      - name: Force compileSdk 36 on every Android plugin module
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/force-compile-sdk.gradle <<'EOF'
+          allprojects {
+            afterEvaluate { p ->
+              def ext = p.extensions.findByName('android')
+              if (ext != null) {
+                try {
+                  ext.compileSdk = 36
+                } catch (Throwable t) {
+                  try { ext.compileSdkVersion(36) } catch (Throwable t2) { }
+                }
+              }
+            }
+          }
+          EOF
       - name: Cache Gradle
         uses: actions/cache@v4
         with:
@@ -154,6 +171,9 @@ jobs:
               sleep $((attempt * 45))
             else
               echo "Real build error (not a network problem). Stopping."
+              echo "=================== ERROR SUMMARY (copy from here) ==================="
+              grep -n -E "What went wrong|Execution failed|Error:|error:|requires|compileSdk|minSdk|Could not" -A8 build.log | grep -v "Downloading\|Unzipping" | head -80
+              echo "=================== END OF SUMMARY ==================="
               exit 1
             fi
           done

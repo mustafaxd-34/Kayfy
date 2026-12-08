@@ -118,14 +118,23 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.yaml') }}
           restore-keys: gradle-${{ runner.os }}-
-      - name: Build release APK (retries on network errors)
+      - name: Build release APK (retries only on network errors)
         run: |
           for attempt in 1 2 3 4; do
-            if flutter build apk --release; then
+            set +e
+            flutter build apk --release 2>&1 | tee build.log
+            code=${PIPESTATUS[0]}
+            set -e
+            if [ "$code" -eq 0 ]; then
               exit 0
             fi
-            echo "Build attempt $attempt failed (often a temporary Maven 429). Retrying in $((attempt * 45))s..."
-            sleep $((attempt * 45))
+            if grep -qE "Too Many Requests|Could not GET|Could not resolve|timed out|Connection reset|Read timed out" build.log; then
+              echo "Network problem on attempt $attempt. Retrying in $((attempt * 45))s..."
+              sleep $((attempt * 45))
+            else
+              echo "Real build error (not a network problem). Stopping."
+              exit 1
+            fi
           done
           exit 1
       - name: Upload APK

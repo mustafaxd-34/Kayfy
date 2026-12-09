@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_preferences.dart';
 import '../widgets/glass.dart';
+import '../services/errors.dart';
 import 'forgot_password_screen.dart';
 
 
@@ -69,7 +70,12 @@ class _AuthScreenState extends State<AuthScreen> {
         );
       }
     } on AuthException catch (e) {
-      if (mounted) setState(() => _message = e.message);
+      if (mounted) {
+        setState(() => _message = isNetworkError(e)
+            ? friendlyError(e)
+            : tr('بيانات الدخول غير صحيحة أو الحساب غير مؤكد. تحقق وحاول مرة أخرى.',
+                'Incorrect details or the account is not confirmed. Check and try again.'));
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _message = tr(

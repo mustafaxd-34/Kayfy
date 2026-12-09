@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
 import '../services/chat_service.dart';
+import '../services/local_db.dart';
 import '../services/push_service.dart';
 import '../widgets/avatar.dart';
 import '../widgets/glass.dart';
@@ -39,7 +40,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     PushService.registerForUser();
     _touch();
     _markDelivered();
-    _pingTimer = Timer.periodic(const Duration(seconds: 30), (_) => _touch());
+    ChatService.flushOutbox();
+    _pingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _touch();
+      ChatService.flushOutbox();
+    });
     _channel = _client
         .channel('banner-messages')
         .onPostgresChanges(
@@ -67,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _touch();
       _markDelivered();
+      ChatService.flushOutbox();
     }
   }
 
@@ -217,7 +223,8 @@ class _ChatsPageState extends State<ChatsPage> {
   SupabaseClient get _client => Supabase.instance.client;
   String get _userId => _client.auth.currentUser!.id;
 
-  late Future<List<Map<String, dynamic>>> _future;
+  List<Map<String, dynamic>>? _data;
+  bool _failed = false;
   RealtimeChannel? _channel;
   Timer? _debounce;
   String _filter = 'all';
@@ -226,7 +233,11 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   void initState() {
     super.initState();
-    _future = ChatService.loadChats();
+    // Show what is saved on the device immediately, then refresh from the server.
+    LocalDb.loadChats(_userId).then((cached) {
+      if (mounted && _data == null && cached.isNotEmpty) setState(() => _data = cached);
+    });
+    _refresh();
     _channel = _client
         .channel('home-messages')
         .onPostgresChanges(
@@ -250,8 +261,13 @@ class _ChatsPageState extends State<ChatsPage> {
     _debounce = Timer(const Duration(milliseconds: 400), _refresh);
   }
 
-  void _refresh() {
-    if (mounted) setState(() => _future = ChatService.loadChats());
+  Future<void> _refresh() async {
+    try {
+      final fresh = await ChatService.loadChats();
+      if (mounted) setState(() { _data = fresh; _failed = false; });
+    } catch (_) {
+      if (mounted && _data == null) setState(() => _failed = true);
+    }
   }
 
   Future<void> _openChat(Map<String, dynamic> item) async {
@@ -414,22 +430,21 @@ class _ChatsPageState extends State<ChatsPage> {
         const SizedBox(height: 4),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: () async => _refresh(),
-            child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: _future,
-              builder: (context, snapshot) {
-                if (snapshot.hasError && !snapshot.hasData) {
+            onRefresh: _refresh,
+            child: Builder(
+              builder: (context) {
+                if (_data == null && _failed) {
                   return ListView(children: [
                     const SizedBox(height: 120),
                     const Icon(Icons.cloud_off, size: 44),
                     const SizedBox(height: 12),
-                    Center(child: Text(tr('تعذر تحميل المحادثات', 'Could not load chats'))),
+                    Center(child: Text(tr('لا يوجد اتصال. اسحب للتحديث.', 'No connection. Pull to refresh.'))),
                   ]);
                 }
-                if (!snapshot.hasData) {
+                if (_data == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final chats = _visible(snapshot.data!);
+                final chats = _visible(_data!);
                 if (chats.isEmpty) {
                   return ListView(children: [
                     const SizedBox(height: 90),

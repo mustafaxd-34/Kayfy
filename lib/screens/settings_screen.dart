@@ -4,6 +4,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
+import '../services/backup_service.dart';
+import '../services/errors.dart';
+import '../services/local_db.dart';
 import '../services/push_service.dart';
 import '../widgets/avatar.dart';
 import '../widgets/glass.dart';
@@ -30,6 +33,7 @@ class SettingsScreen extends StatelessWidget {
     );
     if (ok != true) return;
     await PushService.unregister();
+    await LocalDb.clearAll();
     await _client.auth.signOut();
   }
 
@@ -75,6 +79,22 @@ class SettingsScreen extends StatelessWidget {
       if (context.mounted) _toast(context, tr('تم تغيير كلمة المرور', 'Password changed'));
     } catch (_) {
       if (context.mounted) _toast(context, tr('تعذر تغيير كلمة المرور', 'Could not change the password'));
+    }
+  }
+
+  Future<void> _backup(BuildContext context) async {
+    _toast(context, tr('جارٍ تجهيز النسخة الاحتياطية...', 'Preparing your backup...'));
+    try {
+      final path = await BackupService.exportToDevice();
+      if (!context.mounted) return;
+      _toast(context, path == null
+          ? tr('تم الإلغاء', 'Cancelled')
+          : tr('تم حفظ النسخة الاحتياطية على الجهاز', 'Backup saved to your device'));
+    } catch (e) {
+      if (context.mounted) {
+        _toast(context, friendlyError(e,
+            fallbackAr: 'تعذر إنشاء النسخة الاحتياطية', fallbackEn: 'Could not create the backup'));
+      }
     }
   }
 
@@ -205,6 +225,20 @@ class SettingsScreen extends StatelessWidget {
                   ]),
                 ),
               ]),
+              KSection(
+                title: tr('البيانات والتخزين', 'Data & storage'),
+                footer: tr('الرسائل محفوظة على جهازك وتظهر بدون إنترنت. النسخة الاحتياطية ملف JSON يحفظ كل محادثاتك.',
+                    'Messages are saved on your device and work offline. The backup is a JSON file with all your chats.'),
+                children: [
+                  KRow(
+                    icon: Icons.download_for_offline_outlined,
+                    title: tr('نسخة احتياطية للمحادثات', 'Back up chats to this device'),
+                    color: const Color(0xFF1FA855),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _backup(context),
+                  ),
+                ],
+              ),
               KSection(
                 title: tr('الإشعارات', 'Notifications'),
                 footer: tr('الإشعارات خارج التطبيق تحتاج إعداد Firebase (انظر الدليل).',

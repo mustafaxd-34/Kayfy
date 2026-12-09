@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -12,6 +14,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app_preferences.dart';
 import '../services/chat_service.dart';
+import '../services/errors.dart';
+import '../services/local_db.dart';
 import '../widgets/avatar.dart';
 import '../widgets/emoji_data.dart';
 import '../widgets/glass.dart';
@@ -74,6 +78,13 @@ class _ChatScreenState extends State<ChatScreen> {
   Msg? _editing;
   int _lastCount = 0;
   List<Msg> _reactRows = const [];
+  List<Msg> _local = const [];
+  List<Msg> _pending = const [];
+  Set<String> _hiddenLocal = {};
+  Object? _lastSavedRef;
+  Object? _lastHiddenRef;
+  StreamSubscription<Amplitude>? _ampSub;
+  List<double> _amps = const [];
 
   SupabaseClient get _client => Supabase.instance.client;
   String get _myId => _client.auth.currentUser!.id;
@@ -129,6 +140,15 @@ class _ChatScreenState extends State<ChatScreen> {
     _statusTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() {});
     });
+    LocalDb.messagesFor(_cid).then((rows) {
+      if (mounted) setState(() => _local = rows);
+    });
+    LocalDb.loadHidden().then((ids) {
+      if (mounted && _hiddenLocal.isEmpty) setState(() => _hiddenLocal = ids);
+    });
+    _loadPending();
+    ChatService.outboxTick.addListener(_loadPending);
+    ChatService.flushOutbox();
     _markRead();
     _loadNames();
     _loadStarred();
@@ -141,6 +161,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _typingOff?.cancel();
     _statusTimer?.cancel();
     _recTimer?.cancel();
+    _ampSub?.cancel();
+    ChatService.outboxTick.removeListener(_loadPending);
     if (_typingChannel != null) _client.removeChannel(_typingChannel!);
     _rec.dispose();
     _message.dispose();
@@ -169,6 +191,24 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       if (mounted) setState(() {});
     } catch (_) {}
+  }
+
+  Future<void> _loadPending() async {
+    final rows = await LocalDb.pendingFor(_cid);
+    if (!mounted) return;
+    setState(() => _pending = rows.map((r) {
+          final p = Map<String, dynamic>.from(r['payload'] as Map);
+          return <String, dynamic>{
+            'id': 'local_${r['local_id']}',
+            'conversation_id': _cid,
+            'sender_id': _myId,
+            'content': p['content'],
+            'message_type': p['message_type'] ?? 'text',
+            'reply_to_id': p['reply_to_id'],
+            'created_at': r['created_at'],
+            'pending': true,
+          };
+        }).toList());
   }
 
   Future<void> _loadStarred() async {
@@ -221,6 +261,13 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => _sending = true);
     final editing = _editing;
     final reply = _replyTo;
+    final payload = <String, dynamic>{
+      'conversation_id': _cid,
+      'sender_id': _myId,
+      'content': text,
+      'message_type': 'text',
+      if (reply != null && !'${reply['id']}'.startsWith('local_')) 'reply_to_id': reply['id'],
+    };
     _message.clear();
     try {
       if (editing != null) {
@@ -229,18 +276,21 @@ class _ChatScreenState extends State<ChatScreen> {
           'edited_at': DateTime.now().toUtc().toIso8601String(),
         }).eq('id', editing['id'] as String);
       } else {
-        await _client.from('messages').insert({
-          'conversation_id': _cid,
-          'sender_id': _myId,
-          'content': text,
-          'message_type': 'text',
-          if (reply != null) 'reply_to_id': reply['id'],
-        });
+        await _client.from('messages').insert(payload);
       }
       if (mounted) setState(() { _editing = null; _replyTo = null; });
-    } catch (_) {
-      _message.text = text;
-      _toast(tr('لم يتم إرسال الرسالة. حاول مرة أخرى.', 'Message not sent. Try again.'));
+    } catch (e) {
+      if (editing == null && isNetworkError(e)) {
+        // Offline: keep it on the device and send it automatically later.
+        await LocalDb.addPending(_cid, payload);
+        ChatService.outboxTick.value++;
+        if (mounted) setState(() => _replyTo = null);
+      } else {
+        _message.text = text;
+        _toast(friendlyError(e,
+            fallbackAr: 'لم يتم إرسال الرسالة. حاول مرة أخرى.',
+            fallbackEn: 'Message not sent. Try again.'));
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -270,8 +320,10 @@ class _ChatScreenState extends State<ChatScreen> {
         if (_replyTo != null) 'reply_to_id': _replyTo!['id'],
       });
       if (mounted) setState(() => _replyTo = null);
-    } catch (_) {
-      _toast(tr('تعذر الإرسال (الحد الأقصى 50 ميجا)', 'Could not send (50 MB max)'));
+    } catch (e) {
+      _toast(isNetworkError(e)
+          ? friendlyError(e)
+          : tr('تعذر الإرسال (الحد الأقصى 50 ميجا)', 'Could not send (50 MB max)'));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -338,10 +390,46 @@ class _ChatScreenState extends State<ChatScreen> {
           item(Icons.videocam, const Color(0xFFFF8A00), tr('فيديو', 'Video'), _pickVideo),
           item(Icons.insert_drive_file, const Color(0xFF009DE2), tr('مستند', 'Document'),
               _pickDocument),
+          item(Icons.location_on, const Color(0xFF1FA855), tr('الموقع', 'Location'), _sendLocation),
           const SizedBox(height: 8),
         ]),
       ),
     );
+  }
+
+  Future<void> _sendLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        _toast(tr('شغّل خدمة الموقع (GPS) أولًا', 'Turn on location services first'));
+        return;
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        _toast(tr('اسمح للتطبيق بالوصول للموقع من إعدادات الهاتف', 'Allow location access in phone settings'));
+        return;
+      }
+      if (mounted) setState(() => _sending = true);
+      final pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
+      final payload = <String, dynamic>{
+        'conversation_id': _cid,
+        'sender_id': _myId,
+        'content': 'geo:${pos.latitude.toStringAsFixed(6)},${pos.longitude.toStringAsFixed(6)}',
+        'message_type': 'text',
+      };
+      try {
+        await _client.from('messages').insert(payload);
+      } catch (e) {
+        if (!isNetworkError(e)) rethrow;
+        await LocalDb.addPending(_cid, payload);
+        ChatService.outboxTick.value++;
+      }
+    } catch (_) {
+      _toast(tr('تعذر تحديد موقعك', 'Could not get your location'));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   // ---------------------------------------------------------------- voice
@@ -355,7 +443,16 @@ class _ChatScreenState extends State<ChatScreen> {
       final dir = await getTemporaryDirectory();
       final path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-      setState(() { _recording = true; _recSecs = 0; });
+      setState(() { _recording = true; _recSecs = 0; _amps = const []; });
+      _ampSub?.cancel();
+      _ampSub = _rec.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
+        final v = ((a.current + 50) / 50).clamp(0.0, 1.0).toDouble();
+        if (!mounted) return;
+        setState(() {
+          final l = [..._amps, v];
+          _amps = l.length > 40 ? l.sublist(l.length - 40) : l;
+        });
+      });
       _recTimer?.cancel();
       _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _recSecs++);
@@ -367,6 +464,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _stopRecord({required bool send}) async {
     _recTimer?.cancel();
+    _ampSub?.cancel();
     final secs = _recSecs;
     String? path;
     try {
@@ -607,10 +705,10 @@ class _ChatScreenState extends State<ChatScreen> {
         final day = DateTime(t.year, t.month, t.day);
         final diff = today.difference(day).inDays;
         final label = diff == 0
-            ? tr('آخر ظهور اليوم ${fmtTime(t)}', 'last seen today at ${fmtTime(t)}')
+            ? tr('آخر ظهور ${fmtTime(t)}', 'last seen ${fmtTime(t)}')
             : diff == 1
-                ? tr('آخر ظهور أمس ${fmtTime(t)}', 'last seen yesterday at ${fmtTime(t)}')
-                : tr('آخر ظهور ${t.day}/${t.month}/${t.year}', 'last seen ${t.day}/${t.month}/${t.year}');
+                ? tr('آخر ظهور أمس', 'last seen yesterday')
+                : tr('آخر ظهور ${t.day}/${t.month}', 'last seen ${t.day}/${t.month}');
         return Text(label, style: small, maxLines: 1, overflow: TextOverflow.ellipsis);
       },
     );
@@ -698,13 +796,26 @@ class _ChatScreenState extends State<ChatScreen> {
           builder: (context, hs) => StreamBuilder<List<Msg>>(
             stream: _messages,
             builder: (context, snap) {
-              if (snap.hasError) {
-                return Center(child: Text(tr('تعذر تحميل الرسائل', 'Could not load messages')));
+              final serverRows = snap.data;
+              if (serverRows != null && !identical(serverRows, _lastSavedRef)) {
+                _lastSavedRef = serverRows;
+                LocalDb.saveMessages(serverRows);
+                ChatService.flushOutbox();
               }
-              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-              final hiddenIds = {for (final h in (hs.data ?? const <Msg>[])) h['message_id'] as String};
+              // Offline (or still connecting): show the copy saved on the device.
+              final base = serverRows ?? _local;
+              if (serverRows == null && base.isEmpty && _pending.isEmpty && !snap.hasError) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final hiddenData = hs.data;
+              if (hiddenData != null && !identical(hiddenData, _lastHiddenRef)) {
+                _lastHiddenRef = hiddenData;
+                _hiddenLocal = {for (final h in hiddenData) h['message_id'] as String};
+                LocalDb.saveHidden(_hiddenLocal);
+              }
+              final hiddenIds = _hiddenLocal;
               // Deleted-for-everyone and hidden-for-me messages disappear without a trace.
-              final all = snap.data!
+              final all = [...base, ..._pending]
                   .where((r) => r['deleted_at'] == null && !hiddenIds.contains(r['id']))
                   .toList()
                 ..sort((x, y) {
@@ -799,6 +910,7 @@ class _ChatScreenState extends State<ChatScreen> {
       content = _chatImage(row['media_url'] as String);
     } else if (type == 'audio') {
       content = _VoiceBubble(
+        seed: row['id'] as String,
         url: _signedUrl(row['media_url'] as String),
         secs: int.tryParse((row['content'] as String?) ?? '') ?? 0,
         color: accent,
@@ -806,6 +918,8 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     } else if (type == 'file') {
       content = _fileTile(row, textColor, sub);
+    } else if (((row['content'] as String?) ?? '').startsWith('geo:')) {
+      content = _locationCard(row['content'] as String, textColor, sub);
     } else {
       content = Text(row['content'] as String? ?? '', style: TextStyle(color: textColor, fontSize: 16));
     }
@@ -813,9 +927,9 @@ class _ChatScreenState extends State<ChatScreen> {
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-        onLongPress: () => _actions(row),
+        onLongPress: row['pending'] == true ? null : () => _actions(row),
         onHorizontalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0).abs() > 300) {
+          if (row['pending'] != true && (d.primaryVelocity ?? 0).abs() > 300) {
             setState(() { _replyTo = row; _editing = null; });
             _inputFocus.requestFocus();
           }
@@ -878,8 +992,10 @@ class _ChatScreenState extends State<ChatScreen> {
                     Text(fmtTime(created.toLocal()), style: TextStyle(fontSize: 11, color: sub)),
                     if (mine) ...[
                       const SizedBox(width: 3),
-                      Icon(delivered ? Icons.done_all : Icons.done,
-                          size: 15, color: read ? KColors.readTick : sub),
+                      row['pending'] == true
+                          ? Icon(Icons.schedule, size: 14, color: sub)
+                          : Icon(delivered ? Icons.done_all : Icons.done,
+                              size: 15, color: read ? KColors.readTick : sub),
                     ],
                   ]),
                 ],
@@ -933,6 +1049,43 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _locationCard(String content, Color textColor, Color sub) {
+    final parts = content.substring(4).split(',');
+    final lat = parts.isNotEmpty ? parts[0] : '';
+    final lng = parts.length > 1 ? parts[1] : '';
+    final accent = Theme.of(context).colorScheme.primary;
+    return InkWell(
+      onTap: () async {
+        try {
+          await launchUrl(
+              Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng'),
+              mode: LaunchMode.externalApplication);
+        } catch (_) {
+          _toast(tr('تعذر فتح الخرائط', 'Could not open Maps'));
+        }
+      },
+      child: SizedBox(
+        width: 220,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            height: 90,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: .15),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Center(child: Icon(Icons.location_on, size: 46, color: Colors.red)),
+          ),
+          const SizedBox(height: 6),
+          Text(tr('الموقع', 'Location'),
+              style: TextStyle(fontWeight: FontWeight.w600, color: textColor)),
+          Text('$lat, $lng', style: TextStyle(fontSize: 12, color: sub)),
+          Text(tr('اضغط للفتح في الخرائط', 'Tap to open in Maps'),
+              style: TextStyle(fontSize: 12, color: accent)),
+        ]),
+      ),
     );
   }
 
@@ -1016,11 +1169,44 @@ class _ChatScreenState extends State<ChatScreen> {
       inner = Row(children: [
         IconButton(
             onPressed: () => _stopRecord(send: false),
-            icon: const Icon(Icons.delete_outline, color: Colors.red)),
-        const Icon(Icons.fiber_manual_record, color: Colors.red, size: 14),
+            icon: const Icon(Icons.delete_outline, color: Colors.red, size: 26)),
+        Expanded(
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: KColors.card(context),
+              borderRadius: BorderRadius.circular(23),
+              border: Border.all(color: KColors.sep(context)),
+            ),
+            child: Row(children: [
+              const _PulsingDot(),
+              const SizedBox(width: 8),
+              Text(_mmss(_recSecs), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: SizedBox(
+                  height: 30,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      for (final v in _amps)
+                        Container(
+                          width: 3,
+                          height: 4 + 22 * v,
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                          decoration: BoxDecoration(
+                              color: accent, borderRadius: BorderRadius.circular(2)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
         const SizedBox(width: 6),
-        Text(_mmss(_recSecs), style: const TextStyle(fontSize: 16)),
-        const Spacer(),
         IconButton.filled(
           onPressed: () => _stopRecord(send: true),
           style: IconButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white),
@@ -1180,13 +1366,38 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
+class _PulsingDot extends StatefulWidget {
+  const _PulsingDot();
+  @override
+  State<_PulsingDot> createState() => _PulsingDotState();
+}
+
+class _PulsingDotState extends State<_PulsingDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: Tween<double>(begin: .25, end: 1).animate(_c),
+        child: const Icon(Icons.fiber_manual_record, color: Colors.red, size: 16),
+      );
+}
+
 class _VoiceBubble extends StatefulWidget {
   const _VoiceBubble({
+    required this.seed,
     required this.url,
     required this.secs,
     required this.color,
     required this.textColor,
   });
+  final String seed;
   final Future<String> url;
   final int secs;
   final Color color;
@@ -1199,10 +1410,23 @@ class _VoiceBubble extends StatefulWidget {
 class _VoiceBubbleState extends State<_VoiceBubble> {
   final _player = AudioPlayer();
   final List<StreamSubscription<dynamic>> _subs = [];
+  late final List<double> _bars = _makeBars(widget.seed);
   bool _playing = false;
   bool _started = false;
+  double _rate = 1.0;
   Duration _pos = Duration.zero;
   Duration? _dur;
+
+  static List<double> _makeBars(String seed) {
+    final rnd = Random(seed.hashCode);
+    final out = <double>[];
+    var last = .5;
+    for (var i = 0; i < 32; i++) {
+      last = (last * .5 + rnd.nextDouble() * .5 + .15).clamp(.2, 1.0).toDouble();
+      out.add(last);
+    }
+    return out;
+  }
 
   @override
   void initState() {
@@ -1230,6 +1454,8 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
     super.dispose();
   }
 
+  int get _total => (_dur?.inSeconds ?? widget.secs).clamp(1, 36000).toInt();
+
   Future<void> _toggle() async {
     try {
       if (_playing) {
@@ -1240,7 +1466,23 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
         final u = await widget.url;
         _started = true;
         await _player.play(UrlSource(u));
+        await _player.setPlaybackRate(_rate);
       }
+    } catch (_) {}
+  }
+
+  Future<void> _cycleRate() async {
+    final next = _rate == 1.0 ? 1.5 : (_rate == 1.5 ? 2.0 : 1.0);
+    setState(() => _rate = next);
+    try {
+      await _player.setPlaybackRate(next);
+    } catch (_) {}
+  }
+
+  Future<void> _seek(double fraction) async {
+    if (!_started) return;
+    try {
+      await _player.seek(Duration(milliseconds: (fraction.clamp(0.0, 1.0) * _total * 1000).round()));
     } catch (_) {}
   }
 
@@ -1248,23 +1490,70 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
 
   @override
   Widget build(BuildContext context) {
-    final total = (_dur?.inSeconds ?? widget.secs).clamp(1, 36000);
-    final value = (_pos.inMilliseconds / (total * 1000)).clamp(0.0, 1.0).toDouble();
+    final value = (_pos.inMilliseconds / (_total * 1000)).clamp(0.0, 1.0).toDouble();
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final idle = widget.textColor.withValues(alpha: .28);
+    final sub = widget.textColor.withValues(alpha: .65);
     return SizedBox(
-      width: 210,
+      width: 232,
       child: Row(children: [
-        IconButton(
-          onPressed: _toggle,
-          icon: Icon(_playing ? Icons.pause_circle_filled : Icons.play_circle_fill,
-              size: 36, color: widget.color),
+        GestureDetector(
+          onTap: _toggle,
+          child: CircleAvatar(
+            radius: 21,
+            backgroundColor: widget.color,
+            child: Icon(_playing ? Icons.pause : Icons.play_arrow, color: Colors.white, size: 26),
+          ),
         ),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            LinearProgressIndicator(value: value, minHeight: 3, color: widget.color,
-                backgroundColor: widget.color.withValues(alpha: .2)),
-            const SizedBox(height: 4),
-            Text(_playing || _pos > Duration.zero ? _fmt(_pos.inSeconds) : _fmt(widget.secs),
-                style: TextStyle(fontSize: 12, color: widget.textColor.withValues(alpha: .7))),
+            LayoutBuilder(builder: (context, box) {
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) {
+                  final f = d.localPosition.dx / box.maxWidth;
+                  _seek(rtl ? 1 - f : f);
+                },
+                child: SizedBox(
+                  height: 30,
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                    for (var i = 0; i < _bars.length; i++)
+                      Expanded(
+                        child: Center(
+                          child: Container(
+                            width: 3,
+                            height: 5 + 22 * _bars[i],
+                            decoration: BoxDecoration(
+                              color: (i / _bars.length) < value ? widget.color : idle,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ),
+              );
+            }),
+            const SizedBox(height: 2),
+            Row(children: [
+              Text(_started ? _fmt(_pos.inSeconds) : _fmt(widget.secs),
+                  style: TextStyle(fontSize: 12, color: sub)),
+              const Spacer(),
+              if (_started)
+                GestureDetector(
+                  onTap: _cycleRate,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: widget.color.withValues(alpha: .18),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text('${_rate == _rate.roundToDouble() ? _rate.toInt() : _rate}x',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: widget.color)),
+                  ),
+                ),
+            ]),
           ]),
         ),
       ]),

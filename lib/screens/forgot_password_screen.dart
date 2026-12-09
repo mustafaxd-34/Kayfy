@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
+import '../services/errors.dart';
 import '../widgets/glass.dart';
 
 /// Password reset with a code sent by email (no deep links needed).
@@ -41,9 +42,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       await _client.auth.resetPasswordForEmail(email);
       if (mounted) setState(() => _codeSent = true);
     } on AuthException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = tr('تعذر إرسال الرمز', 'Could not send the code'));
+      if (mounted) setState(() => _error = friendlyError(e, fallbackAr: 'تعذر إرسال الرمز', fallbackEn: 'Could not send the code'));
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e, fallbackAr: 'تعذر إرسال الرمز', fallbackEn: 'Could not send the code'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -64,9 +65,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (!mounted) return;
       Navigator.of(context).popUntil((r) => r.isFirst);
     } on AuthException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = tr('تعذر تغيير كلمة المرور', 'Could not reset the password'));
+      if (mounted) setState(() => _error = friendlyError(e, fallbackAr: 'الرمز غير صحيح أو انتهت صلاحيته', fallbackEn: 'The code is wrong or expired'));
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e, fallbackAr: 'تعذر تغيير كلمة المرور', fallbackEn: 'Could not reset the password'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

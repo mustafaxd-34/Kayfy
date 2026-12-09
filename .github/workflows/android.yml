@@ -45,6 +45,10 @@ jobs:
           notif = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>'
           if "android.permission.POST_NOTIFICATIONS" not in content:
               content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + chr(10) + notif, content, count=1)
+          for perm_name in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"):
+              line = '    <uses-permission android:name="android.permission.' + perm_name + '"/>'
+              if "android.permission." + perm_name not in content:
+                  content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + chr(10) + line, content, count=1)
           if "android.permission.RECORD_AUDIO" not in content:
               content = re.sub(r'(<manifest[^>]*>)', lambda match: match.group(1) + chr(10) + mic, content, count=1)
           intent_filter = '''            <intent-filter>

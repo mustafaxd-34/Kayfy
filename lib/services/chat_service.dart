@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
+import 'errors.dart';
+import 'local_db.dart';
 
 /// The conversation currently open on screen (so we do not show banners for it).
 class ActiveChat {
@@ -11,7 +14,47 @@ class ChatService {
   static SupabaseClient get _c => Supabase.instance.client;
   static String get me => _c.auth.currentUser!.id;
 
+  /// Bumps whenever the offline outbox changes (screens listen to refresh).
+  static final ValueNotifier<int> outboxTick = ValueNotifier<int>(0);
+  static bool _flushing = false;
+
+  /// Chats from the server (and saved on the device); falls back to the saved copy offline.
   static Future<List<Map<String, dynamic>>> loadChats() async {
+    try {
+      final fresh = await fetchChats();
+      await LocalDb.saveChats(me, fresh);
+      return fresh;
+    } catch (e) {
+      final cached = await LocalDb.loadChats(me);
+      if (cached.isNotEmpty) return cached;
+      rethrow;
+    }
+  }
+
+  /// Sends messages that were written while offline. Safe to call often.
+  static Future<void> flushOutbox() async {
+    if (_flushing) return;
+    _flushing = true;
+    try {
+      final rows = await LocalDb.pendingFor(null);
+      for (final r in rows) {
+        try {
+          await _c.from('messages').insert(Map<String, dynamic>.from(r['payload'] as Map));
+          await LocalDb.removePending(r['local_id'] as String);
+          outboxTick.value++;
+        } catch (e) {
+          if (isNetworkError(e)) break;
+          // Permanent failure (for example the sender was blocked): drop it.
+          await LocalDb.removePending(r['local_id'] as String);
+          outboxTick.value++;
+        }
+      }
+    } finally {
+      _flushing = false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> fetchChats() async {
     final mem = await _c
         .from('conversation_members')
         .select('conversation_id, pinned, muted, archived, last_read_at')
@@ -132,7 +175,9 @@ class ChatService {
         final n = (m['content'] as String?) ?? '';
         return '📎 ${n.isEmpty ? tr('ملف', 'File') : n}';
       default:
-        return (m['content'] as String?) ?? '';
+        final t = (m['content'] as String?) ?? '';
+        if (t.startsWith('geo:')) return tr('📍 موقع', '📍 Location');
+        return t;
     }
   }
 }

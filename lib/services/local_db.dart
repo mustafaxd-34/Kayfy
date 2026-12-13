@@ -11,8 +11,14 @@ class LocalDb {
     final path = '${await getDatabasesPath()}/kayfy_local.db';
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
+      onUpgrade: (d, oldV, newV) async {
+        if (oldV < 2) {
+          await d.execute('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+        }
+      },
       onCreate: (d, v) async {
+        await d.execute('CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
         await d.execute(
             'CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, created_at TEXT NOT NULL, json TEXT NOT NULL)');
         await d.execute('CREATE INDEX idx_messages_conv ON messages(conversation_id, created_at)');
@@ -148,6 +154,27 @@ class LocalDb {
     } catch (_) {}
   }
 
+  // ------------------------------------------------------- key / value
+
+  static Future<void> putJson(String key, Object value) async {
+    try {
+      final d = await _d;
+      await d.insert('kv', {'k': key, 'v': jsonEncode(value)},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    } catch (_) {}
+  }
+
+  static Future<dynamic> getJson(String key) async {
+    try {
+      final d = await _d;
+      final rows = await d.query('kv', where: 'k = ?', whereArgs: [key]);
+      if (rows.isEmpty) return null;
+      return jsonDecode(rows.first['v'] as String);
+    } catch (_) {
+      return null;
+    }
+  }
+
   // -------------------------------------------------------------- hidden
 
   static Future<void> saveHidden(Set<String> ids) async {
@@ -179,6 +206,7 @@ class LocalDb {
       await d.delete('chats');
       await d.delete('outbox');
       await d.delete('hidden');
+      await d.delete('kv');
     } catch (_) {}
   }
 }

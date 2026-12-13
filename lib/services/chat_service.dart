@@ -147,6 +147,7 @@ class ChatService {
       return {'title': tr('مستخدم', 'User'), 'peer_id': otherIds.first, 'avatar': null};
     }
     final name = (profile['display_name'] as String?)?.trim() ?? '';
+    await LocalDb.putJson('profile:${otherIds.first}', {...profile, 'id': otherIds.first});
     return {
       'title': name.isNotEmpty ? name : '@${profile['username'] ?? 'user'}',
       'peer_id': otherIds.first,

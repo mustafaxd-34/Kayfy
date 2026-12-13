@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -19,6 +20,8 @@ import '../services/local_db.dart';
 import '../widgets/avatar.dart';
 import '../widgets/emoji_data.dart';
 import '../widgets/glass.dart';
+import '../widgets/media_image.dart';
+import '../services/media_service.dart';
 import 'forward_screen.dart';
 import 'group_info_screen.dart';
 import 'profile_screen.dart';
@@ -50,7 +53,6 @@ class _ChatScreenState extends State<ChatScreen> {
   final _inputFocus = FocusNode();
   final _rec = AudioRecorder();
   final Map<String, String> _names = {};
-  final Map<String, Future<String>> _signed = {};
   final Set<String> _starred = {};
 
   late final Stream<List<Msg>> _messages;
@@ -189,8 +191,14 @@ class _ChatScreenState extends State<ChatScreen> {
         final n = (p['display_name'] as String?)?.trim() ?? '';
         _names[p['id'] as String] = n.isNotEmpty ? n : '@${p['username'] ?? 'user'}';
       }
+      await LocalDb.putJson('names:$_cid', _names);
       if (mounted) setState(() {});
-    } catch (_) {}
+    } catch (_) {
+      final cached = await LocalDb.getJson('names:$_cid');
+      if (cached is Map && mounted) {
+        setState(() => cached.forEach((k, v) => _names[k as String] = v as String));
+      }
+    }
   }
 
   Future<void> _loadPending() async {
@@ -217,8 +225,12 @@ class _ChatScreenState extends State<ChatScreen> {
       _starred
         ..clear()
         ..addAll(rows.map((e) => e['message_id'] as String));
+      await LocalDb.putJson('starred_ids', _starred.toList());
       if (mounted) setState(() {});
-    } catch (_) {}
+    } catch (_) {
+      final cached = await LocalDb.getJson('starred_ids');
+      if (cached is List && mounted) setState(() => _starred.addAll(cached.cast<String>()));
+    }
   }
 
   Future<void> _loadBlocked() async {
@@ -668,14 +680,16 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _openInfo() {
+  Future<void> _openInfo() async {
+    String? result;
     if (widget.peerId != null) {
-      Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => ProfileScreen(userId: widget.peerId!)));
+      result = await Navigator.of(context).push<String>(MaterialPageRoute(
+          builder: (_) => ProfileScreen(userId: widget.peerId!, conversationId: _cid)));
     } else {
-      Navigator.of(context).push(MaterialPageRoute(
+      result = await Navigator.of(context).push<String>(MaterialPageRoute(
           builder: (_) => GroupInfoScreen(conversationId: _cid, title: widget.title)));
     }
+    if (result == 'search' && mounted) setState(() => _searching = true);
   }
 
   String _preview(Msg m) => ChatService.previewOf(m);
@@ -1024,31 +1038,21 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Future<String> _signedUrl(String path) => _signed.putIfAbsent(
-      path, () => _client.storage.from('chat-media').createSignedUrl(path, 3600));
+  Future<String> _signedUrl(String path) => MediaService.url(path);
 
   Widget _chatImage(String path) {
-    return FutureBuilder<String>(
-      future: _signedUrl(path),
-      builder: (context, s) {
-        if (!s.hasData) {
-          return const SizedBox(width: 200, height: 140, child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
-        }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: GestureDetector(
-            onTap: () => showDialog(
-              context: context,
-              builder: (_) => Dialog(
-                backgroundColor: Colors.transparent,
-                child: InteractiveViewer(child: Image.network(s.data!)),
-              ),
-            ),
-            child: Image.network(s.data!, width: 230, fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox(width: 200, height: 100, child: Icon(Icons.broken_image))),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: GestureDetector(
+        onTap: () => showDialog(
+          context: context,
+          builder: (_) => Dialog(
+            backgroundColor: Colors.transparent,
+            child: InteractiveViewer(child: StorageImage(path, fit: BoxFit.contain)),
           ),
-        );
-      },
+        ),
+        child: StorageImage(path, width: 230),
+      ),
     );
   }
 
@@ -1465,7 +1469,13 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
       } else {
         final u = await widget.url;
         _started = true;
-        await _player.play(UrlSource(u));
+        try {
+          // Keep a copy on the device so the voice message also plays offline.
+          final file = await DefaultCacheManager().getSingleFile(u, key: widget.seed);
+          await _player.play(DeviceFileSource(file.path));
+        } catch (_) {
+          await _player.play(UrlSource(u));
+        }
         await _player.setPlaybackRate(_rate);
       }
     } catch (_) {}

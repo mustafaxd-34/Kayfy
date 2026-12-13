@@ -4,7 +4,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app_preferences.dart';
+import '../services/local_db.dart';
 import '../widgets/avatar.dart';
+import '../widgets/chat_details.dart';
 import '../widgets/glass.dart';
 import 'profile_screen.dart';
 
@@ -35,7 +37,19 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
   void initState() {
     super.initState();
     _title = widget.title;
-    _load();
+    _loadCached().then((_) => _load());
+  }
+
+  Future<void> _loadCached() async {
+    final c = await LocalDb.getJson('group:$_cid');
+    if (c is! Map || !mounted) return;
+    setState(() {
+      _title = (c['title'] as String?) ?? _title;
+      _avatar = c['avatar'] as String?;
+      _owner = c['owner'] as String?;
+      _members = (c['members'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      _loading = false;
+    });
   }
 
   void _toast(String m) {
@@ -73,6 +87,12 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
           'bio': p['bio'],
         };
       }).toList();
+      await LocalDb.putJson('group:$_cid', {
+        'title': conv?['title'],
+        'avatar': conv?['avatar_url'],
+        'owner': conv?['created_by'],
+        'members': members,
+      });
       if (!mounted) return;
       setState(() {
         _title = (conv?['title'] as String?) ?? _title;
@@ -182,7 +202,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                 child: GestureDetector(
                   onTap: _isOwner && !_busy ? _pickAvatar : null,
                   child: Stack(children: [
-                    KAvatar(url: _avatar, name: _title, radius: 56, group: true),
+                    KAvatar(url: _avatar, name: _title, radius: 56, group: true, framed: true),
                     if (_isOwner)
                       Positioned(
                         bottom: 0,
@@ -252,6 +272,11 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                             : null),
                   ),
               ]),
+              ChatDetails(
+                conversationId: _cid,
+                title: _title,
+                onSearch: () => Navigator.of(context).pop('search'),
+              ),
               KSection(children: [
                 KRow(
                   icon: Icons.exit_to_app,

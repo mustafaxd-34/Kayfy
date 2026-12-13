@@ -323,15 +323,21 @@ class _ProfileCardState extends State<_ProfileCard> {
   }
 
   Future<void> _load() async {
+    // Saved copy first (works without internet), then refresh from the server.
+    final cached = await LocalDb.getJson('profile:$_myId');
+    if (cached is Map && mounted && _profile == null) {
+      setState(() => _profile = Map<String, dynamic>.from(cached));
+    }
     try {
       final p = await _client
           .from('profiles')
           .select('display_name, username, avatar_url, bio')
           .eq('id', _myId)
           .maybeSingle();
-      if (mounted) setState(() => _profile = p ?? {});
+      if (p != null) await LocalDb.putJson('profile:$_myId', p);
+      if (mounted) setState(() => _profile = p ?? _profile ?? {});
     } catch (_) {
-      if (mounted) setState(() => _profile = {});
+      if (mounted && _profile == null) setState(() => _profile = {});
     }
   }
 
@@ -419,7 +425,7 @@ class _ProfileCardState extends State<_ProfileCard> {
         GestureDetector(
           onTap: _uploading ? null : _pickAvatar,
           child: Stack(children: [
-            KAvatar(url: p['avatar_url'] as String?, name: name, radius: 52),
+            KAvatar(url: p['avatar_url'] as String?, name: name, radius: 52, framed: true),
             Positioned(
               bottom: 0,
               right: 0,
